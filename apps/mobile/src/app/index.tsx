@@ -1,61 +1,84 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
+import { fetchHealth, getApiUrl } from '@/api/health';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+type HealthState =
+  | { status: 'loading' }
+  | { status: 'ok' }
+  | { status: 'error'; message: string };
+
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Unknown error';
 }
 
 export default function HomeScreen() {
+  const [health, setHealth] = useState<HealthState>({ status: 'loading' });
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchHealth()
+      .then(() => {
+        if (!cancelled) {
+          setHealth({ status: 'ok' });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setHealth({ status: 'error', message: toErrorMessage(error) });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const retryHealthCheck = useCallback(() => {
+    setHealth({ status: 'loading' });
+    setReloadKey((current) => current + 1);
+  }, []);
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
+        <ThemedText type="subtitle">Chat MVP</ThemedText>
+        <ThemedText themeColor="textSecondary">API health</ThemedText>
+
+        <ThemedView type="backgroundElement" style={styles.card}>
+          {health.status === 'loading' ? (
+            <>
+              <ActivityIndicator />
+              <ThemedText>Checking {getApiUrl()}/health</ThemedText>
+            </>
+          ) : null}
+
+          {health.status === 'ok' ? (
+            <>
+              <ThemedText type="smallBold">API is healthy</ThemedText>
+              <ThemedText type="code">{'{ "ok": true }'}</ThemedText>
+            </>
+          ) : null}
+
+          {health.status === 'error' ? (
+            <>
+              <ThemedText type="smallBold">API is unreachable</ThemedText>
+              <ThemedText themeColor="textSecondary">{health.message}</ThemedText>
+            </>
+          ) : null}
         </ThemedView>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
+        <Pressable onPress={retryHealthCheck} style={styles.retry}>
+          <ThemedView type="backgroundSelected" style={styles.retryInner}>
+            <ThemedText type="smallBold">Check again</ThemedText>
+          </ThemedView>
+        </Pressable>
       </SafeAreaView>
     </ThemedView>
   );
@@ -64,35 +87,28 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
   },
   safeArea: {
     flex: 1,
     paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
     paddingBottom: BottomTabInset + Spacing.three,
     maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
+    width: '100%',
+    alignSelf: 'center',
     justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
     gap: Spacing.three,
-    alignSelf: 'stretch',
+  },
+  card: {
+    gap: Spacing.two,
+    padding: Spacing.four,
+    borderRadius: Spacing.three,
+  },
+  retry: {
+    alignSelf: 'flex-start',
+  },
+  retryInner: {
+    paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+    borderRadius: Spacing.two,
   },
 });

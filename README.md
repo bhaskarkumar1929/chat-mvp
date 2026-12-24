@@ -36,7 +36,10 @@ Expected response: `{ "ok": true }`
 Start the Expo app:
 
 ```bash
-pnpm --filter @chat-mvp/mobile start
+copy apps/mobile/.env.example apps/mobile/.env
+pnpm --filter mobile start
 ```
 
-On a physical device, set `EXPO_PUBLIC_API_URL` to your machine LAN IP. Android emulator uses `http://10.0.2.2:4000`. iOS simulator can use `http://localhost:4000`.
+The home screen calls `GET /health` and shows `{ "ok": true }` when the API is reachable.
+
+On a physical device, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to your machine LAN IP. Android emulator uses `http://10.0.2.2:4000`. iOS simulator and Expo web can use `http://localhost:4000`.
