@@ -1,0 +1,9 @@
+import { Router } from "express";
+import type { HealthResponse } from "@chat-mvp/shared";
+
+export const healthRouter = Router();
+
+healthRouter.get("/health", (_req, res) => {
+  const body: HealthResponse = { ok: true };
+  res.json(body);
+});

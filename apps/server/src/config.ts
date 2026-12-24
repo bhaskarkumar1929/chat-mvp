@@ -1,0 +1,20 @@
+import dotenv from "dotenv";
+import path from "node:path";
+
+dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
+dotenv.config();
+
+function required(name: string, fallback?: string): string {
+  const value = process.env[name] ?? fallback;
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+export const config = {
+  port: Number(process.env.PORT ?? 4000),
+  corsOrigin: process.env.CORS_ORIGIN ?? "*",
+  databaseUrl: required("DATABASE_URL", "postgresql://chat:chat@localhost:5432/chat"),
+  redisUrl: required("REDIS_URL", "redis://localhost:6379"),
+};
