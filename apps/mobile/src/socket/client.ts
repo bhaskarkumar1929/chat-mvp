@@ -1,0 +1,123 @@
+import { io, type Socket } from 'socket.io-client';
+import type {
+  ClientToServerEvents,
+  MessageAckPayload,
+  MessageSendPayload,
+  ServerToClientEvents,
+} from '@chat-mvp/shared';
+
+import { getAccessToken, refreshSessionSingleFlight } from '@/auth/session';
+
+export type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+const WS_URL = process.env.EXPO_PUBLIC_WS_URL ?? process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
+
+let socket: ChatSocket | null = null;
+let refreshing = false;
+
+export function getChatSocket(): ChatSocket | null {
+  return socket;
+}
+
+export function connectChatSocket(): ChatSocket | null {
+  const token = getAccessToken();
+  if (!token) {
+    disconnectChatSocket();
+    return null;
+  }
+
+  if (socket) {
+    socket.auth = { token };
+    if (!socket.connected) {
+      socket.connect();
+    }
+    return socket;
+  }
+
+  socket = io(WS_URL, {
+    autoConnect: true,
+    transports: ['websocket'],
+    auth: { token },
+  });
+
+  socket.on('connect_error', () => {
+    void recoverSocketAuth();
+  });
+
+  return socket;
+}
+
+async function recoverSocketAuth() {
+  if (!socket || refreshing) {
+    return;
+  }
+  refreshing = true;
+  try {
+    const token = await refreshSessionSingleFlight();
+    socket.auth = { token };
+    socket.connect();
+  } catch {
+    disconnectChatSocket();
+  } finally {
+    refreshing = false;
+  }
+}
+
+export function disconnectChatSocket() {
+  if (!socket) {
+    return;
+  }
+  socket.removeAllListeners();
+  socket.disconnect();
+  socket = null;
+}
+
+export function sendSocketMessage(payload: MessageSendPayload, timeoutMs = 4000): Promise<MessageAckPayload> {
+  const active = connectChatSocket();
+  if (!active) {
+    return Promise.reject(new Error('Socket is not connected'));
+  }
+  const socket = active;
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('Timed out waiting for message:ack'));
+    }, timeoutMs);
+
+    const onAck = (ack: MessageAckPayload) => {
+      if (ack.clientId !== payload.clientId) {
+        return;
+      }
+      cleanup();
+      resolve(ack);
+    };
+
+    const onError = (error: { clientId?: string; message: string }) => {
+      if (error.clientId && error.clientId !== payload.clientId) {
+        return;
+      }
+      cleanup();
+      reject(new Error(error.message));
+    };
+
+    function cleanup() {
+      clearTimeout(timer);
+      socket.off('message:ack', onAck);
+      socket.off('error', onError);
+    }
+
+    socket.on('message:ack', onAck);
+    socket.on('error', onError);
+
+    const emitSend = () => {
+      socket.emit('message:send', payload);
+    };
+
+    if (socket.connected) {
+      emitSend();
+    } else {
+      socket.once('connect', emitSend);
+    }
+  });
+}

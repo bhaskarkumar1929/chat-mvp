@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ConversationDto } from '@chat-mvp/shared';
@@ -7,6 +7,7 @@ import type { ConversationDto } from '@chat-mvp/shared';
 import { listConversations } from '@/api/conversations';
 import { logout } from '@/auth/session';
 import { useSession } from '@/auth/session-provider';
+import { subscribeMessageNew } from '@/socket/handlers';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -35,6 +36,12 @@ export default function InboxScreen() {
       void load();
     }, [load]),
   );
+
+  useEffect(() => {
+    return subscribeMessageNew(() => {
+      void load();
+    });
+  }, [load]);
 
   return (
     <ThemedView style={styles.container}>

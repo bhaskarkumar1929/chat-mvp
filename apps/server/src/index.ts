@@ -1,7 +1,10 @@
+import { createServer } from "node:http";
 import { createApp } from "./app";
 import { config } from "./config";
 import { pingDatabase, prisma } from "./db";
 import { connectRedis, pingRedis, redis } from "./redis";
+import { attachSocketServer, closeSocketServer } from "./ws/socket";
+import type { ChatServer } from "./ws/broadcast";
 
 async function main() {
   await prisma.$connect();
@@ -10,12 +13,16 @@ async function main() {
   await pingRedis();
 
   const app = createApp();
-  const server = app.listen(config.port, () => {
+  const httpServer = createServer(app);
+  const io: ChatServer = await attachSocketServer(httpServer);
+
+  httpServer.listen(config.port, () => {
     console.log(`chat-mvp server listening on http://localhost:${config.port}`);
   });
 
   const shutdown = async () => {
-    server.close();
+    await closeSocketServer(io);
+    httpServer.close();
     await prisma.$disconnect();
     if (redis.isOpen) {
       await redis.quit();

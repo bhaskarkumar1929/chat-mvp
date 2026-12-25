@@ -16,6 +16,7 @@ import { getConversation } from '@/api/conversations';
 import { listMessages, sendMessage } from '@/api/messages';
 import { useSession } from '@/auth/session-provider';
 import {
+  appendInboundMessage,
   createClientId,
   markOptimisticFailed,
   mergeOlderPage,
@@ -25,6 +26,8 @@ import {
   replaceWithLatestPage,
   type LocalMessage,
 } from '@/chat/history';
+import { sendSocketMessage } from '@/socket/client';
+import { subscribeMessageAck, subscribeMessageNew } from '@/socket/handlers';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -78,6 +81,30 @@ export default function ChatScreen() {
     };
   }, [conversationId]);
 
+  useEffect(() => {
+    if (!conversationId) {
+      return;
+    }
+
+    const unsubscribeAck = subscribeMessageAck((ack) => {
+      if (ack.message.conversationId !== conversationId) {
+        return;
+      }
+      setMessages((current) => reconcileOptimistic(current, ack.clientId, ack.message));
+    });
+    const unsubscribeNew = subscribeMessageNew((payload) => {
+      if (payload.message.conversationId !== conversationId) {
+        return;
+      }
+      setMessages((current) => appendInboundMessage(current, payload.message));
+    });
+
+    return () => {
+      unsubscribeAck();
+      unsubscribeNew();
+    };
+  }, [conversationId]);
+
   async function loadOlder() {
     if (!conversationId || !nextBefore || loadingOlder) {
       return;
@@ -117,10 +144,15 @@ export default function ChatScreen() {
     setMessages((current) => prependOptimistic(current, optimistic));
 
     try {
-      const result = await sendMessage(conversationId, clientId, body);
-      setMessages((current) => reconcileOptimistic(current, clientId, result.message));
+      const ack = await sendSocketMessage({ conversationId, clientId, body });
+      setMessages((current) => reconcileOptimistic(current, clientId, ack.message));
     } catch {
-      setMessages((current) => markOptimisticFailed(current, clientId));
+      try {
+        const result = await sendMessage(conversationId, clientId, body);
+        setMessages((current) => reconcileOptimistic(current, clientId, result.message));
+      } catch {
+        setMessages((current) => markOptimisticFailed(current, clientId));
+      }
     }
   }
 

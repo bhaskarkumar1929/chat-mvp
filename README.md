@@ -64,3 +64,12 @@ pnpm --filter mobile start
 ```
 
 The Expo app signs in against `http://localhost:4000`, stores the refresh token in SecureStore, and loads conversation history with cursor pagination. On Expo web, the refresh token is kept in `localStorage` because SecureStore is native-only.
+
+## Milestone 4 — real-time 1:1 messaging
+
+```bash
+pnpm --filter @chat-mvp/server test
+pnpm --filter mobile start
+```
+
+Socket.IO authenticates with `auth: { token }`, persists each message, then emits `message:ack` to the sender and `message:new` to the conversation room. REST sends fan out on the same socket path.

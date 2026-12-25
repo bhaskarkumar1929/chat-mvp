@@ -7,6 +7,7 @@ import {
   subscribeSession,
   type SessionSnapshot,
 } from '@/auth/session';
+import { connectChatSocket, disconnectChatSocket } from '@/socket/client';
 
 const SessionContext = createContext<SessionSnapshot>({ status: 'loading', user: null });
 
@@ -17,10 +18,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = subscribeSession(() => {
-      setSnapshot(getSessionSnapshot());
+      const next = getSessionSnapshot();
+      setSnapshot(next);
+      if (next.status === 'signedIn') {
+        connectChatSocket();
+      } else if (next.status === 'signedOut') {
+        disconnectChatSocket();
+      }
     });
     void restoreSession();
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      disconnectChatSocket();
+    };
   }, []);
 
   const value = useMemo(() => snapshot, [snapshot]);

@@ -8,6 +8,8 @@ import {
   listConversations,
 } from "../services/conversation.service";
 import { listMessages, sendMessage } from "../services/message.service";
+import { broadcastMessageNew, getSocketServer } from "../ws/broadcast";
+import { joinConversationMembers } from "../ws/rooms";
 
 const createConversationSchema = z.object({
   peerUserId: z.string().uuid(),
@@ -43,6 +45,9 @@ conversationsRouter.post(
         (req as AuthenticatedRequest).userId,
         req.body.peerUserId,
       );
+      if (result.created) {
+        await joinConversationMembers(getSocketServer(), result.response.conversation.id);
+      }
       res.status(result.created ? 201 : 200).json(result.response);
     } catch (error) {
       next(error);
@@ -87,6 +92,7 @@ conversationsRouter.post(
         clientId: req.body.clientId,
         body: req.body.body,
       });
+      broadcastMessageNew(result.message);
       res.status(201).json(result);
     } catch (error) {
       next(error);

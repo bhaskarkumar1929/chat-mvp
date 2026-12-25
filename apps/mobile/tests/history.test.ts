@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { mergeOlderPage, receiptLabel, replaceWithLatestPage } from '../src/chat/history';
+import { appendInboundMessage, mergeOlderPage, receiptLabel, replaceWithLatestPage } from '../src/chat/history';
 import type { MessageDto } from '@chat-mvp/shared';
 
 function message(id: string, body: string): MessageDto {
@@ -21,6 +21,14 @@ describe('history helpers', () => {
     const latest = replaceWithLatestPage([message('3', 'three'), message('4', 'four')]);
     const merged = mergeOlderPage(latest, [message('1', 'one'), message('2', 'two'), message('3', 'three')]);
     expect(merged.map((item) => item.id)).toEqual(['4', '3', '2', '1']);
+  });
+
+  it('deduplicates inbound messages by id or clientId', () => {
+    const existing = replaceWithLatestPage([message('1', 'one')]);
+    const duplicate = appendInboundMessage(existing, message('1', 'one'));
+    expect(duplicate).toHaveLength(1);
+    const appended = appendInboundMessage(existing, message('2', 'two'));
+    expect(appended.map((item) => item.id)).toEqual(['2', '1']);
   });
 
   it('maps receipt states for display', () => {

@@ -26,6 +26,14 @@ export function prependOptimistic(existing: LocalMessage[], message: LocalMessag
   return [message, ...existing.filter((item) => item.clientId !== message.clientId)];
 }
 
+export function appendInboundMessage(existing: LocalMessage[], message: MessageDto): LocalMessage[] {
+  const matchIndex = existing.findIndex((item) => item.id === message.id || item.clientId === message.clientId);
+  if (matchIndex >= 0) {
+    return existing.map((item, index) => (index === matchIndex ? { ...message, pending: false, failed: false } : item));
+  }
+  return [message, ...existing];
+}
+
 export function reconcileOptimistic(
   existing: LocalMessage[],
   clientId: string,
