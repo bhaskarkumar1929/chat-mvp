@@ -2,6 +2,7 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { io as createClient, type Socket } from "socket.io-client";
 import type { ClientToServerEvents, ServerToClientEvents } from "@chat-mvp/shared";
 import { createApp } from "../src/app";
+import { connectRedis } from "../src/redis";
 import { attachSocketServer, closeSocketServer } from "../src/ws/socket";
 import type { ChatServer } from "../src/ws/broadcast";
 
@@ -11,6 +12,7 @@ export async function startTestSocketServer(): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
+  await connectRedis();
   const app = createApp();
   const httpServer: HttpServer = createServer(app);
   const io: ChatServer = await attachSocketServer(httpServer);
@@ -45,6 +47,11 @@ export function connectTestSocket(url: string, token?: string): TestSocket {
     reconnection: false,
     forceNew: true,
   });
+}
+
+export async function waitForReady(socket: TestSocket): Promise<void> {
+  await waitForEvent(socket, "connect");
+  await new Promise((resolve) => setTimeout(resolve, 80));
 }
 
 export function waitForEvent<T>(socket: TestSocket, event: string, timeoutMs = 3000): Promise<T> {

@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { connectRedis, redis } from "../src/redis";
 
 const app = createApp();
 
@@ -32,6 +33,7 @@ async function register(email: string, displayName: string) {
 
 beforeAll(async () => {
   await prisma.$connect();
+  await connectRedis();
 });
 
 beforeEach(async () => {
@@ -40,6 +42,9 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await prisma.$disconnect();
+  if (redis.isOpen) {
+    await redis.quit();
+  }
 });
 
 describe("auth", () => {

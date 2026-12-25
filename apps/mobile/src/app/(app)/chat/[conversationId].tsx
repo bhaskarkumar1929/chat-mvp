@@ -1,50 +1,51 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
-import type { ConversationDto } from '@chat-mvp/shared';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import type { ConversationDto, PresenceDto } from '@chat-mvp/shared';
 
 import { getConversation } from '@/api/conversations';
 import { listMessages, sendMessage } from '@/api/messages';
 import { useSession } from '@/auth/session-provider';
 import {
   appendInboundMessage,
+  applyMessageStatus,
   createClientId,
   markOptimisticFailed,
   mergeOlderPage,
   prependOptimistic,
-  receiptLabel,
   reconcileOptimistic,
   replaceWithLatestPage,
+  undeliveredInboundIds,
   type LocalMessage,
 } from '@/chat/history';
-import { sendSocketMessage } from '@/socket/client';
-import { subscribeMessageAck, subscribeMessageNew } from '@/socket/handlers';
+import { Composer } from '@/components/composer';
+import { MessageBubble } from '@/components/message-bubble';
+import { PresenceLabel } from '@/components/presence-label';
+import { TypingIndicator } from '@/components/typing-indicator';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { emitConversationRead, emitDelivered, sendSocketMessage } from '@/socket/client';
+import {
+  subscribeMessageAck,
+  subscribeMessageNew,
+  subscribeMessageStatus,
+  subscribePresence,
+  subscribeTyping,
+} from '@/socket/handlers';
 
 const PAGE_SIZE = 20;
 
 export default function ChatScreen() {
-  const theme = useTheme();
   const session = useSession();
   const params = useLocalSearchParams<{ conversationId: string }>();
   const conversationId = Array.isArray(params.conversationId) ? params.conversationId[0] : params.conversationId;
 
   const [conversation, setConversation] = useState<ConversationDto | null>(null);
+  const [presence, setPresence] = useState<PresenceDto | null>(null);
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const [peerTyping, setPeerTyping] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,9 +62,23 @@ export default function ChatScreen() {
           return;
         }
         setConversation(conversationResult.conversation);
-        setMessages(replaceWithLatestPage(history.items));
+        setPresence(conversationResult.conversation.presence);
+        const latest = replaceWithLatestPage(history.items);
+        setMessages(latest);
         setNextBefore(history.nextBefore);
         setError(null);
+
+        const userId = session.user?.id;
+        if (userId) {
+          const undelivered = undeliveredInboundIds(latest, userId);
+          if (undelivered.length > 0) {
+            emitDelivered({ conversationId, messageIds: undelivered });
+          }
+        }
+        const newest = latest[0];
+        if (newest) {
+          emitConversationRead({ conversationId, lastReadMessageId: newest.id });
+        }
       })
       .catch((loadError: unknown) => {
         if (!cancelled) {
@@ -79,7 +94,7 @@ export default function ChatScreen() {
     return () => {
       cancelled = true;
     };
-  }, [conversationId]);
+  }, [conversationId, session.user?.id]);
 
   useEffect(() => {
     if (!conversationId) {
@@ -97,13 +112,38 @@ export default function ChatScreen() {
         return;
       }
       setMessages((current) => appendInboundMessage(current, payload.message));
+      if (payload.message.senderId !== session.user?.id) {
+        emitDelivered({ conversationId, messageIds: [payload.message.id] });
+        emitConversationRead({ conversationId, lastReadMessageId: payload.message.id });
+      }
+    });
+    const unsubscribeStatus = subscribeMessageStatus((payload) => {
+      if (payload.conversationId !== conversationId) {
+        return;
+      }
+      setMessages((current) => applyMessageStatus(current, payload.messageId, payload.status));
+    });
+    const unsubscribeTyping = subscribeTyping((payload) => {
+      if (payload.conversationId !== conversationId || payload.userId === session.user?.id) {
+        return;
+      }
+      setPeerTyping(payload.isTyping);
+    });
+    const unsubscribePresence = subscribePresence((payload) => {
+      if (payload.userId !== conversation?.peer.id) {
+        return;
+      }
+      setPresence(payload);
     });
 
     return () => {
       unsubscribeAck();
       unsubscribeNew();
+      unsubscribeStatus();
+      unsubscribeTyping();
+      unsubscribePresence();
     };
-  }, [conversationId]);
+  }, [conversation?.peer.id, conversationId, session.user?.id]);
 
   async function loadOlder() {
     if (!conversationId || !nextBefore || loadingOlder) {
@@ -121,9 +161,8 @@ export default function ChatScreen() {
     }
   }
 
-  async function handleSend() {
-    const body = draft.trim();
-    if (!conversationId || !body || !session.user) {
+  async function handleSend(body: string) {
+    if (!conversationId || !session.user) {
       return;
     }
 
@@ -140,7 +179,6 @@ export default function ChatScreen() {
       pending: true,
     };
 
-    setDraft('');
     setMessages((current) => prependOptimistic(current, optimistic));
 
     try {
@@ -158,7 +196,17 @@ export default function ChatScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <Stack.Screen options={{ title: conversation?.peer.displayName ?? 'Chat' }} />
+      <Stack.Screen
+        options={{
+          title: conversation?.peer.displayName ?? 'Chat',
+          headerTitle: () => (
+            <View style={styles.headerTitle}>
+              <ThemedText type="smallBold">{conversation?.peer.displayName ?? 'Chat'}</ThemedText>
+              <PresenceLabel presence={presence} />
+            </View>
+          ),
+        }}
+      />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {loading ? <ActivityIndicator style={styles.loader} /> : null}
         {error ? (
@@ -177,40 +225,11 @@ export default function ChatScreen() {
           }}
           onEndReachedThreshold={0.2}
           ListFooterComponent={loadingOlder ? <ActivityIndicator /> : undefined}
-          renderItem={({ item }) => {
-            const mine = item.senderId === session.user?.id;
-            return (
-              <View style={[styles.bubbleRow, mine ? styles.mineRow : styles.theirRow]}>
-                <ThemedView type={mine ? 'backgroundSelected' : 'backgroundElement'} style={styles.bubble}>
-                  <ThemedText>{item.body}</ThemedText>
-                  {mine ? (
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {receiptLabel(item.status, item.pending, item.failed)}
-                    </ThemedText>
-                  ) : null}
-                </ThemedView>
-              </View>
-            );
-          }}
+          renderItem={({ item }) => <MessageBubble message={item} mine={item.senderId === session.user?.id} />}
         />
 
-        <View style={styles.composer}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Message"
-            placeholderTextColor={theme.textSecondary}
-            style={[styles.input, { color: theme.text, borderColor: theme.backgroundSelected }]}
-            onSubmitEditing={() => {
-              void handleSend();
-            }}
-          />
-          <Pressable onPress={() => void handleSend()}>
-            <ThemedView type="backgroundSelected" style={styles.send}>
-              <ThemedText type="smallBold">Send</ThemedText>
-            </ThemedView>
-          </Pressable>
-        </View>
+        <TypingIndicator visible={peerTyping} name={conversation?.peer.displayName} />
+        {conversationId ? <Composer conversationId={conversationId} onSend={handleSend} /> : null}
       </KeyboardAvoidingView>
     </ThemedView>
   );
@@ -234,39 +253,7 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.two,
   },
-  bubbleRow: {
-    flexDirection: 'row',
-  },
-  mineRow: {
-    justifyContent: 'flex-end',
-  },
-  theirRow: {
-    justifyContent: 'flex-start',
-  },
-  bubble: {
-    maxWidth: '80%',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.three,
-    gap: Spacing.one,
-  },
-  composer: {
-    flexDirection: 'row',
+  headerTitle: {
     alignItems: 'center',
-    gap: Spacing.two,
-    padding: Spacing.three,
-  },
-  input: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    fontSize: 16,
-  },
-  send: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.two,
   },
 });

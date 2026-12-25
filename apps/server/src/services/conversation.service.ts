@@ -4,6 +4,7 @@ import { prisma } from "../db";
 import { HttpError } from "../http/errors";
 import { directConversationKey } from "../ids";
 import { receiptStatus, toConversationDto } from "../mappers";
+import { getPresence } from "./presence.service";
 
 async function requireMembership(conversationId: string, userId: string) {
   const membership = await prisma.conversationMember.findUnique({
@@ -55,6 +56,7 @@ async function toDtoForUser(conversationId: string, userId: string): Promise<Con
     lastMessage,
     lastMessageStatus,
     unreadCount,
+    presence: await getPresence(peerMember.user.id),
   });
 }
 

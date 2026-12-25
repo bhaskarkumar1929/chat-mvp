@@ -5,6 +5,12 @@ export type UserDto = {
   lastSeenAt: string | null;
 };
 
+export type PresenceDto = {
+  userId: string;
+  status: "online" | "offline";
+  lastSeenAt: string | null;
+};
+
 export type UserSearchResponse = {
   items: UserDto[];
   nextCursor: string | null;

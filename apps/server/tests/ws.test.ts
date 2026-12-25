@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
+import { redis } from "../src/redis";
 import { connectTestSocket, startTestSocketServer, waitForEvent, type TestSocket } from "./ws-helpers";
 
 const app = createApp();
@@ -44,6 +45,12 @@ describe("socket.io messaging", () => {
 
   beforeEach(async () => {
     await resetDb();
+    if (redis.isOpen) {
+      const keys = [...(await redis.keys("presence:*")), ...(await redis.keys("typing:*"))];
+      if (keys.length > 0) {
+        await redis.del(keys);
+      }
+    }
   });
 
   afterAll(async () => {
@@ -52,6 +59,9 @@ describe("socket.io messaging", () => {
     }
     await closeServer?.();
     await prisma.$disconnect();
+    if (redis.isOpen) {
+      await redis.quit();
+    }
   });
 
   it("rejects an unauthenticated handshake", async () => {

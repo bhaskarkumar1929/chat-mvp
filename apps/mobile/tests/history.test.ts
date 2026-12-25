@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { appendInboundMessage, mergeOlderPage, receiptLabel, replaceWithLatestPage } from '../src/chat/history';
+import {
+  appendInboundMessage,
+  applyMessageStatus,
+  formatPresence,
+  mergeOlderPage,
+  receiptLabel,
+  receiptTicks,
+  replaceWithLatestPage,
+} from '../src/chat/history';
 import type { MessageDto } from '@chat-mvp/shared';
 
 function message(id: string, body: string): MessageDto {
@@ -36,5 +44,20 @@ describe('history helpers', () => {
     expect(receiptLabel('delivered')).toBe('Delivered');
     expect(receiptLabel('read')).toBe('Read');
     expect(receiptLabel('sent', true)).toBe('Sending');
+  });
+
+  it('maps receipt ticks and ignores status regressions', () => {
+    expect(receiptTicks('sent')).toBe('✓');
+    expect(receiptTicks('delivered')).toBe('✓✓');
+    expect(receiptTicks('read')).toBe('✓✓');
+    const delivered = applyMessageStatus([message('1', 'one')], '1', 'delivered');
+    expect(delivered[0]?.status).toBe('delivered');
+    const ignored = applyMessageStatus(delivered, '1', 'sent');
+    expect(ignored[0]?.status).toBe('delivered');
+  });
+
+  it('formats online and last-seen presence', () => {
+    expect(formatPresence({ userId: 'u1', status: 'online', lastSeenAt: null })).toBe('Online');
+    expect(formatPresence({ userId: 'u1', status: 'offline', lastSeenAt: null })).toBe('Offline');
   });
 });

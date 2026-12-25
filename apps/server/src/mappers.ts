@@ -1,4 +1,4 @@
-import type { ConversationDto, MessageDto, MessageStatus, UserDto } from "@chat-mvp/shared";
+import type { ConversationDto, MessageDto, MessageStatus, PresenceDto, UserDto } from "@chat-mvp/shared";
 import type { Conversation, Message, MessageReceipt, User } from "@prisma/client";
 
 export function toUserDto(user: User): UserDto {
@@ -36,11 +36,13 @@ export function toConversationDto(params: {
   lastMessage: Message | null;
   lastMessageStatus: MessageStatus;
   unreadCount: number;
+  presence: PresenceDto;
 }): ConversationDto {
   return {
     id: params.conversation.id,
     type: "direct",
     peer: toUserDto(params.peer),
+    presence: params.presence,
     lastMessage: params.lastMessage ? toMessageDto(params.lastMessage, params.lastMessageStatus) : null,
     unreadCount: params.unreadCount,
     updatedAt: params.conversation.updatedAt.toISOString(),

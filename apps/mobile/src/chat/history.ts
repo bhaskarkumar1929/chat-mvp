@@ -1,8 +1,14 @@
-import type { MessageDto, MessageStatus } from '@chat-mvp/shared';
+import type { MessageDto, MessageStatus, PresenceDto } from '@chat-mvp/shared';
 
 export type LocalMessage = MessageDto & {
   pending?: boolean;
   failed?: boolean;
+};
+
+const STATUS_RANK: Record<MessageStatus, number> = {
+  sent: 0,
+  delivered: 1,
+  read: 2,
 };
 
 export function toNewestFirst(items: MessageDto[]): MessageDto[] {
@@ -48,6 +54,22 @@ export function markOptimisticFailed(existing: LocalMessage[], clientId: string)
   );
 }
 
+export function applyMessageStatus(
+  existing: LocalMessage[],
+  messageId: string,
+  status: MessageStatus,
+): LocalMessage[] {
+  return existing.map((item) => {
+    if (item.id !== messageId) {
+      return item;
+    }
+    if (STATUS_RANK[status] <= STATUS_RANK[item.status]) {
+      return item;
+    }
+    return { ...item, status };
+  });
+}
+
 export function receiptLabel(status: MessageStatus, pending?: boolean, failed?: boolean): string {
   if (failed) {
     return 'Failed';
@@ -62,6 +84,38 @@ export function receiptLabel(status: MessageStatus, pending?: boolean, failed?: 
     return 'Delivered';
   }
   return 'Sent';
+}
+
+export function receiptTicks(status: MessageStatus, pending?: boolean, failed?: boolean): string {
+  if (failed) {
+    return '!';
+  }
+  if (pending) {
+    return '…';
+  }
+  if (status === 'delivered' || status === 'read') {
+    return '✓✓';
+  }
+  return '✓';
+}
+
+export function formatPresence(presence: PresenceDto | null | undefined): string {
+  if (!presence) {
+    return '';
+  }
+  if (presence.status === 'online') {
+    return 'Online';
+  }
+  if (presence.lastSeenAt) {
+    return `Last seen ${new Date(presence.lastSeenAt).toLocaleString()}`;
+  }
+  return 'Offline';
+}
+
+export function undeliveredInboundIds(messages: LocalMessage[], userId: string): string[] {
+  return messages
+    .filter((message) => message.senderId !== userId && message.status === 'sent' && !message.pending)
+    .map((message) => message.id);
 }
 
 export function createClientId(): string {

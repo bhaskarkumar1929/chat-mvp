@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PresenceDto } from "../users";
 
 export const messageStatusSchema = z.enum(["sent", "delivered", "read"]);
 
@@ -34,6 +35,48 @@ export const socketErrorPayloadSchema = z.object({
   clientId: z.string().uuid().optional(),
 });
 
+export const messageDeliveredPayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+  messageIds: z.array(z.string().uuid()).min(1),
+});
+
+export const messageStatusPayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+  messageId: z.string().uuid(),
+  status: messageStatusSchema,
+  at: z.string(),
+});
+
+export const conversationReadPayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+  lastReadMessageId: z.string().uuid(),
+});
+
+export const conversationReadBroadcastPayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+  readerId: z.string().uuid(),
+  lastReadMessageId: z.string().uuid(),
+  lastReadAt: z.string(),
+});
+
+export const typingPayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+});
+
+export const typingUpdatePayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+  userId: z.string().uuid(),
+  isTyping: z.boolean(),
+});
+
+export const presenceHeartbeatPayloadSchema = z.object({}).strict();
+
+export const presenceDtoSchema = z.object({
+  userId: z.string().uuid(),
+  status: z.enum(["online", "offline"]),
+  lastSeenAt: z.string().nullable(),
+});
+
 export const socketHandshakeAuthSchema = z.object({
   token: z.string().min(1),
 });
@@ -43,6 +86,14 @@ export type MessageAckPayload = z.infer<typeof messageAckPayloadSchema>;
 export type MessageNewPayload = z.infer<typeof messageNewPayloadSchema>;
 export type SocketErrorPayload = z.infer<typeof socketErrorPayloadSchema>;
 export type SocketHandshakeAuth = z.infer<typeof socketHandshakeAuthSchema>;
+export type MessageDeliveredPayload = z.infer<typeof messageDeliveredPayloadSchema>;
+export type MessageStatusPayload = z.infer<typeof messageStatusPayloadSchema>;
+export type ConversationReadPayload = z.infer<typeof conversationReadPayloadSchema>;
+export type ConversationReadBroadcastPayload = z.infer<typeof conversationReadBroadcastPayloadSchema>;
+export type TypingPayload = z.infer<typeof typingPayloadSchema>;
+export type TypingUpdatePayload = z.infer<typeof typingUpdatePayloadSchema>;
+export type PresenceHeartbeatPayload = z.infer<typeof presenceHeartbeatPayloadSchema>;
+export type { PresenceDto };
 
 export function userRoom(userId: string): string {
   return `user:${userId}`;

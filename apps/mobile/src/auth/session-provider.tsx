@@ -8,6 +8,7 @@ import {
   type SessionSnapshot,
 } from '@/auth/session';
 import { connectChatSocket, disconnectChatSocket } from '@/socket/client';
+import { startInboundDeliveryAcks } from '@/socket/handlers';
 
 const SessionContext = createContext<SessionSnapshot>({ status: 'loading', user: null });
 
@@ -17,11 +18,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(getSessionSnapshot);
 
   useEffect(() => {
+    let stopDeliveryAcks: (() => void) | undefined;
     const unsubscribe = subscribeSession(() => {
       const next = getSessionSnapshot();
       setSnapshot(next);
-      if (next.status === 'signedIn') {
+      stopDeliveryAcks?.();
+      stopDeliveryAcks = undefined;
+      if (next.status === 'signedIn' && next.user) {
         connectChatSocket();
+        stopDeliveryAcks = startInboundDeliveryAcks(next.user.id);
       } else if (next.status === 'signedOut') {
         disconnectChatSocket();
       }
@@ -29,6 +34,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void restoreSession();
     return () => {
       unsubscribe();
+      stopDeliveryAcks?.();
       disconnectChatSocket();
     };
   }, []);

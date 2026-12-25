@@ -73,3 +73,13 @@ pnpm --filter mobile start
 ```
 
 Socket.IO authenticates with `auth: { token }`, persists each message, then emits `message:ack` to the sender and `message:new` to the conversation room. REST sends fan out on the same socket path.
+
+## Milestone 5 — receipts, presence, and typing
+
+```bash
+pnpm --filter @chat-mvp/server test
+pnpm --filter mobile test
+pnpm --filter mobile start
+```
+
+Receipts advance `sent` → `delivered` → `read`. Redis tracks `presence:user:{userId}` and `typing:{conversationId}:{userId}` (5s TTL). The chat header shows online/last seen, bubbles show ticks, and the composer emits throttled `typing:start` events.

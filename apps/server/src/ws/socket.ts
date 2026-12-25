@@ -10,7 +10,8 @@ import { Server } from "socket.io";
 import { verifyAccessToken } from "../auth/tokens";
 import { config } from "../config";
 import { setSocketServer, type ChatServer } from "./broadcast";
-import { registerMessageHandlers } from "./handlers";
+import { markOffline } from "../services/presence.service";
+import { onSocketConnected, registerSocketHandlers } from "./handlers";
 import { joinUserRooms } from "./rooms";
 
 let pubClient: ReturnType<typeof createClient> | null = null;
@@ -45,8 +46,13 @@ export async function attachSocketServer(httpServer: HttpServer): Promise<ChatSe
 
   io.on("connection", (socket) => {
     const userId = socket.data.userId as string;
-    void joinUserRooms(socket, userId).then(() => {
-      registerMessageHandlers(socket);
+    void joinUserRooms(socket, userId)
+      .then(() => onSocketConnected(socket))
+      .then(() => {
+        registerSocketHandlers(socket);
+      });
+    socket.on("disconnect", () => {
+      void markOffline(userId);
     });
   });
 

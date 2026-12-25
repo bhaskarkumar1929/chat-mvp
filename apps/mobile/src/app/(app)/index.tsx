@@ -7,7 +7,7 @@ import type { ConversationDto } from '@chat-mvp/shared';
 import { listConversations } from '@/api/conversations';
 import { logout } from '@/auth/session';
 import { useSession } from '@/auth/session-provider';
-import { subscribeMessageNew } from '@/socket/handlers';
+import { subscribeMessageNew, subscribePresence } from '@/socket/handlers';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -38,9 +38,18 @@ export default function InboxScreen() {
   );
 
   useEffect(() => {
-    return subscribeMessageNew(() => {
+    const unsubscribeNew = subscribeMessageNew(() => {
       void load();
     });
+    const unsubscribePresence = subscribePresence((payload) => {
+      setItems((current) =>
+        current.map((item) => (item.peer.id === payload.userId ? { ...item, presence: payload } : item)),
+      );
+    });
+    return () => {
+      unsubscribeNew();
+      unsubscribePresence();
+    };
   }, [load]);
 
   return (

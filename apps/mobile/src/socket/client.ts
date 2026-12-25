@@ -1,9 +1,12 @@
 import { io, type Socket } from 'socket.io-client';
 import type {
   ClientToServerEvents,
+  ConversationReadPayload,
   MessageAckPayload,
+  MessageDeliveredPayload,
   MessageSendPayload,
   ServerToClientEvents,
+  TypingPayload,
 } from '@chat-mvp/shared';
 
 import { getAccessToken, refreshSessionSingleFlight } from '@/auth/session';
@@ -11,12 +14,30 @@ import { getAccessToken, refreshSessionSingleFlight } from '@/auth/session';
 export type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 const WS_URL = process.env.EXPO_PUBLIC_WS_URL ?? process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
+const HEARTBEAT_MS = 25_000;
 
 let socket: ChatSocket | null = null;
 let refreshing = false;
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
 export function getChatSocket(): ChatSocket | null {
   return socket;
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
+
+function startHeartbeat(active: ChatSocket) {
+  stopHeartbeat();
+  heartbeatTimer = setInterval(() => {
+    if (active.connected) {
+      active.emit('presence:heartbeat', {});
+    }
+  }, HEARTBEAT_MS);
 }
 
 export function connectChatSocket(): ChatSocket | null {
@@ -38,6 +59,16 @@ export function connectChatSocket(): ChatSocket | null {
     autoConnect: true,
     transports: ['websocket'],
     auth: { token },
+  });
+
+  socket.on('connect', () => {
+    if (socket) {
+      startHeartbeat(socket);
+    }
+  });
+
+  socket.on('disconnect', () => {
+    stopHeartbeat();
   });
 
   socket.on('connect_error', () => {
@@ -64,12 +95,29 @@ async function recoverSocketAuth() {
 }
 
 export function disconnectChatSocket() {
+  stopHeartbeat();
   if (!socket) {
     return;
   }
   socket.removeAllListeners();
   socket.disconnect();
   socket = null;
+}
+
+export function emitDelivered(payload: MessageDeliveredPayload) {
+  connectChatSocket()?.emit('message:delivered', payload);
+}
+
+export function emitConversationRead(payload: ConversationReadPayload) {
+  connectChatSocket()?.emit('conversation:read', payload);
+}
+
+export function emitTypingStart(payload: TypingPayload) {
+  connectChatSocket()?.emit('typing:start', payload);
+}
+
+export function emitTypingStop(payload: TypingPayload) {
+  connectChatSocket()?.emit('typing:stop', payload);
 }
 
 export function sendSocketMessage(payload: MessageSendPayload, timeoutMs = 4000): Promise<MessageAckPayload> {
