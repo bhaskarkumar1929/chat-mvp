@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendInboundMessage,
   applyMessageStatus,
+  createClientId,
   formatPresence,
   mergeCatchUpMessages,
   mergeOlderPage,
@@ -79,5 +80,17 @@ describe('history helpers', () => {
     );
     expect(merged.map((item) => item.id)).toEqual(['3', 'server-1', '2']);
     expect(merged.find((item) => item.clientId === 'client-1')?.pending).toBe(false);
+  });
+
+  it('creates a UUID client id when crypto.randomUUID is missing', () => {
+    const originalCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+    try {
+      expect(createClientId()).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      );
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', { configurable: true, value: originalCrypto });
+    }
   });
 });
