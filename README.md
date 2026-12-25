@@ -43,3 +43,15 @@ pnpm --filter mobile start
 The home screen calls `GET /health` and shows `{ "ok": true }` when the API is reachable.
 
 On a physical device, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to your machine LAN IP. Android emulator uses `http://10.0.2.2:4000`. iOS simulator and Expo web can use `http://localhost:4000`.
+
+## Milestone 2 — auth, conversations, history
+
+Stop the API server before `prisma generate` on Windows so the query engine DLL is not locked.
+
+```bash
+pnpm --filter @chat-mvp/server prisma:migrate
+pnpm --filter @chat-mvp/server prisma:seed
+pnpm --filter @chat-mvp/server test
+```
+
+Seeded local users: `alice@example.com` / `bob@example.com`, password `Password123!`.

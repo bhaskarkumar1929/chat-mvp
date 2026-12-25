@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { prisma } from "../src/db";
+
+const app = createApp();
+
+async function resetDb() {
+  await prisma.messageReceipt.deleteMany();
+  await prisma.conversationMember.deleteMany();
+  await prisma.conversation.updateMany({ data: { lastMessageId: null } });
+  await prisma.message.deleteMany();
+  await prisma.conversation.deleteMany();
+  await prisma.refreshToken.deleteMany();
+  await prisma.user.deleteMany();
+}
+
+async function register(email: string, displayName: string) {
+  const response = await request(app).post("/api/v1/auth/register").send({
+    email,
+    password: "Password123!",
+    displayName,
+  });
+  expect(response.status).toBe(201);
+  return response.body as {
+    user: { id: string; email: string };
+    accessToken: string;
+    refreshToken: string;
+  };
+}
+
+beforeAll(async () => {
+  await prisma.$connect();
+});
+
+beforeEach(async () => {
+  await resetDb();
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+describe("auth", () => {
+  it("registers, logs in, and returns the current user", async () => {
+    const registered = await register("alice@example.com", "Alice");
+
+    const me = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${registered.accessToken}`);
+    expect(me.status).toBe(200);
+    expect(me.body.user.email).toBe("alice@example.com");
+
+    const login = await request(app).post("/api/v1/auth/login").send({
+      email: "alice@example.com",
+      password: "Password123!",
+    });
+    expect(login.status).toBe(200);
+    expect(login.body.accessToken).toBeTruthy();
+  });
+
+  it("rejects /auth/me without a token", async () => {
+    const response = await request(app).get("/api/v1/auth/me");
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("rotates refresh tokens and rejects reuse", async () => {
+    const registered = await register("alice@example.com", "Alice");
+
+    const refreshed = await request(app).post("/api/v1/auth/refresh").send({
+      refreshToken: registered.refreshToken,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.refreshToken).not.toBe(registered.refreshToken);
+
+    const reused = await request(app).post("/api/v1/auth/refresh").send({
+      refreshToken: registered.refreshToken,
+    });
+    expect(reused.status).toBe(401);
+  });
+});
+
+describe("conversations and messages", () => {
+  it("creates one direct conversation, lists it, and paginates history", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    expect(created.status).toBe(201);
+    const conversationId = created.body.conversation.id as string;
+
+    const again = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    expect(again.status).toBe(200);
+    expect(again.body.conversation.id).toBe(conversationId);
+
+    for (let i = 1; i <= 5; i += 1) {
+      const sent = await request(app)
+        .post(`/api/v1/conversations/${conversationId}/messages`)
+        .set("Authorization", `Bearer ${alice.accessToken}`)
+        .send({ clientId: randomUUID(), body: `hello ${i}` });
+      expect(sent.status).toBe(201);
+    }
+
+    const inbox = await request(app)
+      .get("/api/v1/conversations")
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(inbox.status).toBe(200);
+    expect(inbox.body.items).toHaveLength(1);
+    expect(inbox.body.items[0].lastMessage.body).toBe("hello 5");
+
+    const firstPage = await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages?limit=2`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(firstPage.status).toBe(200);
+    expect(firstPage.body.items.map((item: { body: string }) => item.body)).toEqual(["hello 4", "hello 5"]);
+    expect(firstPage.body.nextBefore).toBeTruthy();
+
+    const secondPage = await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages?limit=2&before=${firstPage.body.nextBefore}`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(secondPage.status).toBe(200);
+    expect(secondPage.body.items.map((item: { body: string }) => item.body)).toEqual(["hello 2", "hello 3"]);
+  });
+
+  it("forbids non-members from reading a conversation", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const eve = await register("eve@example.com", "Eve");
+
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+
+    const forbidden = await request(app)
+      .get(`/api/v1/conversations/${created.body.conversation.id}/messages`)
+      .set("Authorization", `Bearer ${eve.accessToken}`);
+    expect(forbidden.status).toBe(403);
+  });
+});

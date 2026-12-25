@@ -7,8 +7,105 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Milestone 1 bootstrap model so Prisma can generate a client and confirm
-// database connectivity. Domain models land in Milestone 2.
-model SchemaBootstrap {
-  id String @id @default("m1")
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  displayName  String    @map("display_name") @db.VarChar(80)
+  lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  refreshTokens RefreshToken[]
+  memberships   ConversationMember[]
+  messages      Message[]
+  receipts      MessageReceipt[]
+
+  @@index([displayName])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Conversation {
+  id            String    @id @default(uuid()) @db.Uuid
+  type          String
+  directKey     String?   @unique @map("direct_key")
+  lastMessageId String?   @map("last_message_id") @db.Uuid
+  lastMessageAt DateTime? @map("last_message_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  lastMessage Message?              @relation("ConversationLastMessage", fields: [lastMessageId], references: [id])
+  members     ConversationMember[]
+  messages    Message[]             @relation("ConversationMessages")
+
+  @@index([lastMessageAt(sort: Desc)])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  conversationId    String    @map("conversation_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  lastReadMessageId String?   @map("last_read_message_id") @db.Uuid
+  lastReadAt        DateTime? @map("last_read_at") @db.Timestamptz
+  joinedAt          DateTime  @default(now()) @map("joined_at") @db.Timestamptz
+
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadMessage Message?     @relation("MemberLastRead", fields: [lastReadMessageId], references: [id])
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@index([conversationId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id             String   @id @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  senderId       String   @map("sender_id") @db.Uuid
+  clientId       String   @map("client_id") @db.Uuid
+  type           String
+  body           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  conversation          Conversation         @relation("ConversationMessages", fields: [conversationId], references: [id], onDelete: Cascade)
+  sender                User                 @relation(fields: [senderId], references: [id])
+  receipts              MessageReceipt[]
+  lastMessageFor        Conversation[]       @relation("ConversationLastMessage")
+  lastReadByMembers     ConversationMember[] @relation("MemberLastRead")
+
+  @@unique([senderId, clientId])
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("messages")
+}
+
+model MessageReceipt {
+  messageId   String    @map("message_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  status      String
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz
+  readAt      DateTime? @map("read_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId, status])
+  @@index([messageId])
+  @@map("message_receipts")
 }

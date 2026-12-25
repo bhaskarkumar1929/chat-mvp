@@ -1,0 +1,11 @@
+export type UserDto = {
+  id: string;
+  email: string;
+  displayName: string;
+  lastSeenAt: string | null;
+};
+
+export type UserSearchResponse = {
+  items: UserDto[];
+  nextCursor: string | null;
+};

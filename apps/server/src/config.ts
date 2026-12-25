@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import path from "node:path";
 
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
 dotenv.config();
 
 function required(name: string, fallback?: string): string {
@@ -17,4 +18,8 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN ?? "*",
   databaseUrl: required("DATABASE_URL", "postgresql://chat:chat@localhost:5432/chat"),
   redisUrl: required("REDIS_URL", "redis://localhost:6379"),
+  jwtAccessSecret: required("JWT_ACCESS_SECRET", "change-me"),
+  jwtRefreshSecret: required("JWT_REFRESH_SECRET", "change-me"),
+  accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? "15m",
+  refreshTokenTtlDays: 30,
 };
