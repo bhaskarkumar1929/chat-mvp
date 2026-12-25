@@ -4,6 +4,7 @@ import type {
   ConversationReadPayload,
   MessageAckPayload,
   MessageDeliveredPayload,
+  MessageEditPayload,
   MessageSendPayload,
   ServerToClientEvents,
   TypingPayload,
@@ -119,6 +120,10 @@ export function emitTypingStart(payload: TypingPayload) {
 
 export function emitTypingStop(payload: TypingPayload) {
   connectChatSocket()?.emit('typing:stop', payload);
+}
+
+export function emitMessageEdit(payload: MessageEditPayload) {
+  connectChatSocket()?.emit('message:edit', payload);
 }
 
 export function sendSocketMessage(payload: MessageSendPayload, timeoutMs = 4000): Promise<MessageAckPayload> {

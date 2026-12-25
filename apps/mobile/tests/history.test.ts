@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   appendInboundMessage,
+  applyConversationRead,
+  applyMessageEdit,
   applyMessageStatus,
   createClientId,
   formatPresence,
@@ -9,6 +11,7 @@ import {
   mergeOlderPage,
   receiptLabel,
   receiptTicks,
+  reconcileOptimistic,
   replaceWithLatestPage,
 } from '../src/chat/history';
 import type { MessageDto } from '@chat-mvp/shared';
@@ -22,6 +25,7 @@ function message(id: string, body: string): MessageDto {
     type: 'text',
     body,
     createdAt: '2026-12-24T00:00:00.000Z',
+    editedAt: null,
     status: 'sent',
   };
 }
@@ -80,6 +84,46 @@ describe('history helpers', () => {
     );
     expect(merged.map((item) => item.id)).toEqual(['3', 'server-1', '2']);
     expect(merged.find((item) => item.clientId === 'client-1')?.pending).toBe(false);
+  });
+
+  it('applies receipt updates by server id or clientId and never downgrades on merge', () => {
+    const optimistic = {
+      ...message('client-1', 'hello'),
+      id: 'client-1',
+      clientId: 'client-1',
+      pending: true,
+    };
+    const delivered = applyMessageStatus([optimistic], 'server-1', 'delivered', 'client-1');
+    expect(delivered[0]?.status).toBe('delivered');
+
+    const reconciled = reconcileOptimistic(delivered, 'client-1', {
+      ...message('server-1', 'hello'),
+      clientId: 'client-1',
+      status: 'sent',
+    });
+    expect(reconciled[0]?.status).toBe('delivered');
+    expect(reconciled[0]?.id).toBe('server-1');
+
+    const caughtUp = mergeCatchUpMessages(reconciled, [
+      { ...message('server-1', 'hello'), clientId: 'client-1', status: 'sent' },
+    ]);
+    expect(caughtUp[0]?.status).toBe('delivered');
+  });
+
+  it('marks own messages read up to the peer cursor and applies edits', () => {
+    const own = { ...message('2', 'mine'), createdAt: '2026-12-24T00:00:01.000Z' };
+    const peer = { ...message('3', 'theirs'), senderId: 'user-2', createdAt: '2026-12-24T00:00:02.000Z' };
+    const read = applyConversationRead([peer, own], '3', 'user-2', 'user-1');
+    expect(read.find((item) => item.id === '2')?.status).toBe('read');
+
+    const edited = applyMessageEdit(read, {
+      ...own,
+      body: 'edited',
+      editedAt: '2026-12-24T00:01:00.000Z',
+      status: 'read',
+    });
+    expect(edited.find((item) => item.id === '2')?.body).toBe('edited');
+    expect(edited.find((item) => item.id === '2')?.editedAt).toBe('2026-12-24T00:01:00.000Z');
   });
 
   it('creates a UUID client id when crypto.randomUUID is missing', () => {

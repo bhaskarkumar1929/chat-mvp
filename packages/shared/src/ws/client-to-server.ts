@@ -1,6 +1,7 @@
 import type {
   ConversationReadPayload,
   MessageDeliveredPayload,
+  MessageEditPayload,
   MessageSendPayload,
   PresenceHeartbeatPayload,
   TypingPayload,
@@ -13,4 +14,5 @@ export type ClientToServerEvents = {
   "typing:start": (payload: TypingPayload) => void;
   "typing:stop": (payload: TypingPayload) => void;
   "presence:heartbeat": (payload?: PresenceHeartbeatPayload) => void;
+  "message:edit": (payload: MessageEditPayload) => void;
 };

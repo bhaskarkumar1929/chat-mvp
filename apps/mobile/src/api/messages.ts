@@ -1,4 +1,4 @@
-import type { MessageHistoryResponse, SendMessageResponse } from '@chat-mvp/shared';
+import type { EditMessageResponse, MessageHistoryResponse, SendMessageResponse } from '@chat-mvp/shared';
 
 import { apiRequest } from '@/api/client';
 
@@ -26,5 +26,12 @@ export function sendMessage(
   return apiRequest<SendMessageResponse>(`/api/v1/conversations/${conversationId}/messages`, {
     method: 'POST',
     body: { clientId, body },
+  });
+}
+
+export function editMessage(conversationId: string, messageId: string, body: string): Promise<EditMessageResponse> {
+  return apiRequest<EditMessageResponse>(`/api/v1/conversations/${conversationId}/messages/${messageId}`, {
+    method: 'PATCH',
+    body: { body },
   });
 }

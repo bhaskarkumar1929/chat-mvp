@@ -7,8 +7,8 @@ import {
   getOrCreateDirectConversation,
   listConversations,
 } from "../services/conversation.service";
-import { listMessages, sendMessage } from "../services/message.service";
-import { broadcastMessageNew, getSocketServer } from "../ws/broadcast";
+import { editMessage, listMessages, sendMessage } from "../services/message.service";
+import { broadcastMessageNew, broadcastMessageUpdated, getSocketServer } from "../ws/broadcast";
 import { joinConversationMembers } from "../ws/rooms";
 
 const createConversationSchema = z.object({
@@ -17,6 +17,10 @@ const createConversationSchema = z.object({
 
 const sendMessageSchema = z.object({
   clientId: z.string().uuid(),
+  body: z.string().min(1).max(4000),
+});
+
+const editMessageSchema = z.object({
   body: z.string().min(1).max(4000),
 });
 
@@ -97,6 +101,26 @@ conversationsRouter.post(
       });
       broadcastMessageNew(result.message);
       res.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+conversationsRouter.patch(
+  "/api/v1/conversations/:conversationId/messages/:messageId",
+  requireAuth,
+  validateBody(editMessageSchema),
+  async (req, res, next) => {
+    try {
+      const result = await editMessage({
+        conversationId: routeParam(req.params.conversationId),
+        messageId: routeParam(req.params.messageId),
+        senderId: (req as AuthenticatedRequest).userId,
+        body: req.body.body,
+      });
+      broadcastMessageUpdated(result.message);
+      res.json(result);
     } catch (error) {
       next(error);
     }

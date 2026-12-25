@@ -173,4 +173,36 @@ describe("socket.io messaging", () => {
     const rows = await prisma.message.count({ where: { senderId: alice.user.id, clientId } });
     expect(rows).toBe(1);
   });
+
+  it("broadcasts sender edits and rejects edits from the peer", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    const conversationId = created.body.conversation.id as string;
+
+    const aliceSocket = connectTestSocket(url, alice.accessToken);
+    const bobSocket = connectTestSocket(url, bob.accessToken);
+    sockets.push(aliceSocket, bobSocket);
+    await Promise.all([waitForReady(aliceSocket), waitForReady(bobSocket)]);
+
+    const aliceAck = waitForEvent<{ message: { id: string } }>(aliceSocket, "message:ack");
+    aliceSocket.emit("message:send", { clientId: randomUUID(), conversationId, body: "editable" });
+    const ack = await aliceAck;
+
+    const bobUpdated = waitForEvent<{ message: { id: string; body: string; editedAt: string | null } }>(
+      bobSocket,
+      "message:updated",
+    );
+    aliceSocket.emit("message:edit", { conversationId, messageId: ack.message.id, body: "edited live" });
+    await expect(bobUpdated).resolves.toMatchObject({
+      message: { id: ack.message.id, body: "edited live" },
+    });
+
+    const peerError = waitForEvent<{ code: string }>(bobSocket, "error");
+    bobSocket.emit("message:edit", { conversationId, messageId: ack.message.id, body: "nope" });
+    await expect(peerError).resolves.toMatchObject({ code: "FORBIDDEN" });
+  });
 });

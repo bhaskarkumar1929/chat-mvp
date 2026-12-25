@@ -170,6 +170,41 @@ describe("conversations and messages", () => {
     expect(sync.body.conversations).toHaveLength(1);
   });
 
+  it("includes receipt updates in /sync after the original send", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    const conversationId = created.body.conversation.id as string;
+
+    const sent = await request(app)
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ clientId: randomUUID(), body: "receipt catch-up" });
+    expect(sent.status).toBe(201);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await prisma.messageReceipt.updateMany({
+      where: { messageId: sent.body.message.id, userId: bob.user.id },
+      data: { status: "read", deliveredAt: new Date(), readAt: new Date() },
+    });
+
+    const sync = await request(app)
+      .get(`/api/v1/sync?since=${encodeURIComponent(since)}`)
+      .set("Authorization", `Bearer ${alice.accessToken}`);
+    expect(sync.status).toBe(200);
+    expect(sync.body.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: sent.body.message.id, status: "read" }),
+      ]),
+    );
+  });
+
   it("retries a send with the same clientId without inserting a second row", async () => {
     const alice = await register("alice@example.com", "Alice");
     const bob = await register("bob@example.com", "Bob");
@@ -195,6 +230,51 @@ describe("conversations and messages", () => {
       .get(`/api/v1/conversations/${conversationId}/messages`)
       .set("Authorization", `Bearer ${alice.accessToken}`);
     expect(history.body.items.filter((item: { clientId: string }) => item.clientId === clientId)).toHaveLength(1);
+  });
+
+  it("lets the sender edit a message and rejects edits from the peer", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    const conversationId = created.body.conversation.id as string;
+
+    const sent = await request(app)
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ clientId: randomUUID(), body: "original" });
+    expect(sent.status).toBe(201);
+    const messageId = sent.body.message.id as string;
+
+    const forbidden = await request(app)
+      .patch(`/api/v1/conversations/${conversationId}/messages/${messageId}`)
+      .set("Authorization", `Bearer ${bob.accessToken}`)
+      .send({ body: "hijacked" });
+    expect(forbidden.status).toBe(403);
+
+    const edited = await request(app)
+      .patch(`/api/v1/conversations/${conversationId}/messages/${messageId}`)
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ body: "updated" });
+    expect(edited.status).toBe(200);
+    expect(edited.body.message.body).toBe("updated");
+    expect(edited.body.message.editedAt).toBeTruthy();
+
+    const history = await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(history.body.items[0].body).toBe("updated");
+    expect(history.body.items[0].editedAt).toBeTruthy();
+
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const sync = await request(app)
+      .get(`/api/v1/sync?since=${encodeURIComponent(since)}`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(sync.body.messages.some((item: { id: string; body: string }) => item.id === messageId && item.body === "updated")).toBe(
+      true,
+    );
   });
 
   it("forbids non-members from reading a conversation", async () => {

@@ -2,6 +2,7 @@ import {
   ApiErrorCode,
   conversationReadPayloadSchema,
   messageDeliveredPayloadSchema,
+  messageEditPayloadSchema,
   messageSendPayloadSchema,
   typingPayloadSchema,
   type ClientToServerEvents,
@@ -10,11 +11,11 @@ import {
 import { userRoom } from "@chat-mvp/shared";
 import type { Socket } from "socket.io";
 import { HttpError } from "../http/errors";
-import { sendMessage } from "../services/message.service";
+import { editMessage, sendMessage } from "../services/message.service";
 import { markOnline, refreshPresence, startTyping, stopTyping } from "../services/presence.service";
 import { markConversationRead, markDelivered, receiptSenderId } from "../services/receipt.service";
 import { requireMembership } from "../services/conversation.service";
-import { broadcastMessageNew, getSocketServer } from "./broadcast";
+import { broadcastMessageNew, broadcastMessageUpdated, getSocketServer } from "./broadcast";
 
 type ChatSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
@@ -36,6 +37,9 @@ export function registerSocketHandlers(socket: ChatSocket): void {
   });
   socket.on("presence:heartbeat", () => {
     void refreshPresence(socket.data.userId as string);
+  });
+  socket.on("message:edit", (payload) => {
+    void handleMessageEdit(socket, payload);
   });
 }
 
@@ -119,6 +123,26 @@ async function handleRead(socket: ChatSocket, payload: unknown): Promise<void> {
     if (result.peerUserId) {
       io?.to(userRoom(result.peerUserId)).emit("conversation:read", result.broadcast);
     }
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleMessageEdit(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = messageEditPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid message:edit payload" });
+    return;
+  }
+
+  try {
+    const result = await editMessage({
+      conversationId: parsed.data.conversationId,
+      messageId: parsed.data.messageId,
+      senderId: socket.data.userId as string,
+      body: parsed.data.body,
+    });
+    broadcastMessageUpdated(result.message);
   } catch (error) {
     emitHandlerError(socket, error);
   }

@@ -3,6 +3,7 @@ import type {
   MessageAckPayload,
   MessageNewPayload,
   MessageStatusPayload,
+  MessageUpdatedPayload,
   PresenceDto,
   SocketErrorPayload,
   TypingUpdatePayload,
@@ -15,5 +16,6 @@ export type ServerToClientEvents = {
   "conversation:read": (payload: ConversationReadBroadcastPayload) => void;
   "typing:update": (payload: TypingUpdatePayload) => void;
   "presence:update": (payload: PresenceDto) => void;
+  "message:updated": (payload: MessageUpdatedPayload) => void;
   error: (payload: SocketErrorPayload) => void;
 };

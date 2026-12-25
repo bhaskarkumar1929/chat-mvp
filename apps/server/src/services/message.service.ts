@@ -1,4 +1,4 @@
-import type { MessageHistoryResponse, SendMessageResponse } from "@chat-mvp/shared";
+import type { EditMessageResponse, MessageHistoryResponse, SendMessageResponse } from "@chat-mvp/shared";
 import { ApiErrorCode } from "@chat-mvp/shared";
 import { prisma } from "../db";
 import { HttpError } from "../http/errors";
@@ -152,5 +152,45 @@ export async function sendMessage(params: {
     return created;
   });
 
-  return { message: toMessageDto(message, "sent") };
+  const receipts = await prisma.messageReceipt.findMany({ where: { messageId: message.id } });
+  return { message: toMessageDto(message, receiptStatus(receipts[0], "sent")) };
+}
+
+export async function editMessage(params: {
+  conversationId: string;
+  messageId: string;
+  senderId: string;
+  body: string;
+}): Promise<EditMessageResponse> {
+  await requireMembership(params.conversationId, params.senderId);
+
+  const existing = await prisma.message.findUnique({
+    where: { id: params.messageId },
+    include: { receipts: true },
+  });
+  if (!existing || existing.conversationId !== params.conversationId) {
+    throw new HttpError(404, ApiErrorCode.NOT_FOUND, "Message not found");
+  }
+  if (existing.senderId !== params.senderId) {
+    throw new HttpError(403, ApiErrorCode.FORBIDDEN, "You can only edit your own messages");
+  }
+
+  const body = params.body.trim();
+  if (!body) {
+    throw new HttpError(400, ApiErrorCode.VALIDATION_ERROR, "Message body is required");
+  }
+
+  const updated = await prisma.message.update({
+    where: { id: existing.id },
+    data: { body, editedAt: new Date() },
+  });
+
+  await prisma.conversation.update({
+    where: { id: params.conversationId },
+    data: { updatedAt: new Date() },
+  });
+
+  return {
+    message: toMessageDto(updated, receiptStatus(existing.receipts[0], "sent")),
+  };
 }

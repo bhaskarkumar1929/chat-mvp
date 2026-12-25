@@ -19,6 +19,7 @@ export function toMessageDto(message: Message, status: MessageStatus): MessageDt
     type: "text",
     body: message.body,
     createdAt: message.createdAt.toISOString(),
+    editedAt: message.editedAt?.toISOString() ?? null,
     status,
   };
 }

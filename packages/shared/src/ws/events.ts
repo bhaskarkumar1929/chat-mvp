@@ -5,6 +5,7 @@ export const ClientToServerEvent = {
   TYPING_START: "typing:start",
   TYPING_STOP: "typing:stop",
   PRESENCE_HEARTBEAT: "presence:heartbeat",
+  MESSAGE_EDIT: "message:edit",
 } as const;
 
 export const ServerToClientEvent = {
@@ -14,6 +15,7 @@ export const ServerToClientEvent = {
   CONVERSATION_READ: "conversation:read",
   TYPING_UPDATE: "typing:update",
   PRESENCE_UPDATE: "presence:update",
+  MESSAGE_UPDATED: "message:updated",
   ERROR: "error",
 } as const;
 

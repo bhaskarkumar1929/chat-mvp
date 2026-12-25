@@ -11,6 +11,24 @@ const STATUS_RANK: Record<MessageStatus, number> = {
   read: 2,
 };
 
+export function higherStatus(left: MessageStatus, right: MessageStatus): MessageStatus {
+  return STATUS_RANK[left] >= STATUS_RANK[right] ? left : right;
+}
+
+function mergeServerMessage(current: LocalMessage | undefined, incoming: MessageDto): LocalMessage {
+  if (!current) {
+    return { ...incoming, pending: false, failed: false };
+  }
+  return {
+    ...current,
+    ...incoming,
+    status: higherStatus(current.status, incoming.status),
+    editedAt: incoming.editedAt ?? current.editedAt ?? null,
+    pending: false,
+    failed: false,
+  };
+}
+
 export function toNewestFirst(items: MessageDto[]): MessageDto[] {
   return [...items].reverse();
 }
@@ -49,12 +67,7 @@ export function mergeCatchUpMessages(existing: LocalMessage[], incoming: Message
     if (current && current.clientId !== message.clientId) {
       byClientId.delete(current.clientId);
     }
-    byClientId.set(message.clientId, {
-      ...(current ?? message),
-      ...message,
-      pending: false,
-      failed: false,
-    });
+    byClientId.set(message.clientId, mergeServerMessage(current, message));
     idToClientId.set(message.id, message.clientId);
   }
 
@@ -67,7 +80,7 @@ export function mergeCatchUpMessages(existing: LocalMessage[], incoming: Message
 export function appendInboundMessage(existing: LocalMessage[], message: MessageDto): LocalMessage[] {
   const matchIndex = existing.findIndex((item) => item.id === message.id || item.clientId === message.clientId);
   if (matchIndex >= 0) {
-    return existing.map((item, index) => (index === matchIndex ? { ...message, pending: false, failed: false } : item));
+    return existing.map((item, index) => (index === matchIndex ? mergeServerMessage(item, message) : item));
   }
   return [message, ...existing];
 }
@@ -77,7 +90,7 @@ export function reconcileOptimistic(
   clientId: string,
   serverMessage: MessageDto,
 ): LocalMessage[] {
-  return existing.map((item) => (item.clientId === clientId ? serverMessage : item));
+  return existing.map((item) => (item.clientId === clientId ? mergeServerMessage(item, serverMessage) : item));
 }
 
 export function markOptimisticFailed(existing: LocalMessage[], clientId: string): LocalMessage[] {
@@ -90,9 +103,10 @@ export function applyMessageStatus(
   existing: LocalMessage[],
   messageId: string,
   status: MessageStatus,
+  clientId?: string,
 ): LocalMessage[] {
   return existing.map((item) => {
-    if (item.id !== messageId) {
+    if (item.id !== messageId && item.clientId !== messageId && item.clientId !== clientId) {
       return item;
     }
     if (STATUS_RANK[status] <= STATUS_RANK[item.status]) {
@@ -100,6 +114,38 @@ export function applyMessageStatus(
     }
     return { ...item, status };
   });
+}
+
+export function applyConversationRead(
+  existing: LocalMessage[],
+  lastReadMessageId: string,
+  readerId: string,
+  currentUserId: string,
+): LocalMessage[] {
+  if (readerId === currentUserId) {
+    return existing;
+  }
+  const cursor = existing.find((item) => item.id === lastReadMessageId);
+  if (!cursor) {
+    return existing;
+  }
+  return existing.map((item) => {
+    if (item.senderId !== currentUserId) {
+      return item;
+    }
+    const olderOrEqual =
+      item.createdAt < cursor.createdAt || (item.createdAt === cursor.createdAt && item.id <= cursor.id);
+    if (!olderOrEqual) {
+      return item;
+    }
+    return { ...item, status: higherStatus(item.status, 'read') };
+  });
+}
+
+export function applyMessageEdit(existing: LocalMessage[], message: MessageDto): LocalMessage[] {
+  return existing.map((item) =>
+    item.id === message.id || item.clientId === message.clientId ? mergeServerMessage(item, message) : item,
+  );
 }
 
 export function receiptLabel(status: MessageStatus, pending?: boolean, failed?: boolean): string {
@@ -148,6 +194,10 @@ export function undeliveredInboundIds(messages: LocalMessage[], userId: string):
   return messages
     .filter((message) => message.senderId !== userId && message.status === 'sent' && !message.pending)
     .map((message) => message.id);
+}
+
+export function inboundMessageIds(messages: LocalMessage[], userId: string): string[] {
+  return messages.filter((message) => message.senderId !== userId && !message.pending).map((message) => message.id);
 }
 
 function uuidFromBytes(bytes: Uint8Array): string {

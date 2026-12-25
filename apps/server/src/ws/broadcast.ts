@@ -18,3 +18,7 @@ export function getSocketServer(): ChatServer | null {
 export function broadcastMessageNew(message: MessageDto): void {
   io?.to(conversationRoom(message.conversationId)).emit("message:new", { message });
 }
+
+export function broadcastMessageUpdated(message: MessageDto): void {
+  io?.to(conversationRoom(message.conversationId)).emit("message:updated", { message });
+}
