@@ -11,6 +11,8 @@ import {
   mergeOlderPage,
   receiptLabel,
   receiptTicks,
+  translationCaption,
+  visibleMessageBody,
   reconcileOptimistic,
   replaceWithLatestPage,
 } from '../src/chat/history';
@@ -24,6 +26,10 @@ function message(id: string, body: string): MessageDto {
     senderId: 'user-1',
     type: 'text',
     body,
+    originalText: body,
+    sourceLanguage: 'en',
+    translatedText: null,
+    displayLanguage: 'en',
     createdAt: '2026-12-24T00:00:00.000Z',
     editedAt: null,
     status: 'sent',
@@ -124,6 +130,20 @@ describe('history helpers', () => {
     });
     expect(edited.find((item) => item.id === '2')?.body).toBe('edited');
     expect(edited.find((item) => item.id === '2')?.editedAt).toBe('2026-12-24T00:01:00.000Z');
+  });
+
+  it('shows the translation by default and the original when toggled', () => {
+    const incoming = {
+      ...message('9', 'Hello'),
+      originalText: 'नमस्ते',
+      sourceLanguage: 'hi',
+      translatedText: 'Hello',
+      displayLanguage: 'en',
+    };
+    expect(visibleMessageBody(incoming, false)).toBe('Hello');
+    expect(visibleMessageBody(incoming, true)).toBe('नमस्ते');
+    expect(translationCaption(incoming)).toBe('Translated from Hindi');
+    expect(translationCaption(message('10', 'same'))).toBeNull();
   });
 
   it('creates a UUID client id when crypto.randomUUID is missing', () => {

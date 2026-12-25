@@ -1,7 +1,7 @@
-import type { MessageDto } from "@chat-mvp/shared";
-import { conversationRoom } from "@chat-mvp/shared";
+import { userRoom } from "@chat-mvp/shared";
 import type { Server } from "socket.io";
 import type { ClientToServerEvents, ServerToClientEvents } from "@chat-mvp/shared";
+import { viewerMessagePayloads } from "../services/message.service";
 
 export type ChatServer = Server<ClientToServerEvents, ServerToClientEvents>;
 
@@ -15,10 +15,16 @@ export function getSocketServer(): ChatServer | null {
   return io;
 }
 
-export function broadcastMessageNew(message: MessageDto): void {
-  io?.to(conversationRoom(message.conversationId)).emit("message:new", { message });
+export async function broadcastMessageNew(messageId: string): Promise<void> {
+  const payloads = await viewerMessagePayloads(messageId);
+  for (const payload of payloads) {
+    io?.to(userRoom(payload.userId)).emit("message:new", { message: payload.message });
+  }
 }
 
-export function broadcastMessageUpdated(message: MessageDto): void {
-  io?.to(conversationRoom(message.conversationId)).emit("message:updated", { message });
+export async function broadcastMessageUpdated(messageId: string): Promise<void> {
+  const payloads = await viewerMessagePayloads(messageId);
+  for (const payload of payloads) {
+    io?.to(userRoom(payload.userId)).emit("message:updated", { message: payload.message });
+  }
 }

@@ -7,6 +7,10 @@ export type MessageDto = {
   senderId: string;
   type: "text";
   body: string;
+  originalText: string;
+  sourceLanguage: string;
+  translatedText: string | null;
+  displayLanguage: string;
   createdAt: string;
   editedAt: string | null;
   status: MessageStatus;

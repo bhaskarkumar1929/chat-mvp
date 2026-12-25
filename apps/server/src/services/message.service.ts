@@ -1,10 +1,14 @@
 import type { EditMessageResponse, MessageHistoryResponse, SendMessageResponse } from "@chat-mvp/shared";
-import { ApiErrorCode } from "@chat-mvp/shared";
+import { ApiErrorCode, DEFAULT_LANGUAGE } from "@chat-mvp/shared";
+import type { Message, User } from "@prisma/client";
+
 import { prisma } from "../db";
 import { HttpError } from "../http/errors";
 import { createMessageId } from "../ids";
 import { receiptStatus, toMessageDto } from "../mappers";
 import { requireMembership } from "./conversation.service";
+import { detectSourceLanguage } from "./language-detect";
+import { ensureMessageTranslations } from "./message-translation";
 
 async function statusForViewer(messageId: string, senderId: string, viewerId: string) {
   const receipts = await prisma.messageReceipt.findMany({ where: { messageId } });
@@ -14,11 +18,29 @@ async function statusForViewer(messageId: string, senderId: string, viewerId: st
   return receiptStatus(receipts.find((receipt) => receipt.userId === viewerId), "sent");
 }
 
+async function viewerProfile(userId: string): Promise<Pick<User, "id" | "activeLanguage">> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, activeLanguage: true },
+  });
+  return user ?? { id: userId, activeLanguage: DEFAULT_LANGUAGE };
+}
+
 export async function toViewerMessageDto(
-  message: { id: string; senderId: string } & Parameters<typeof toMessageDto>[0],
+  message: Message,
   viewerId: string,
+  status?: Parameters<typeof toMessageDto>[1],
 ) {
-  return toMessageDto(message, await statusForViewer(message.id, message.senderId, viewerId));
+  const viewer = await viewerProfile(viewerId);
+  const resolved =
+    viewer.id === message.senderId
+      ? message
+      : await ensureMessageTranslations(message, [viewer.activeLanguage || DEFAULT_LANGUAGE]);
+  return toMessageDto(
+    resolved,
+    status ?? (await statusForViewer(resolved.id, resolved.senderId, viewerId)),
+    viewer,
+  );
 }
 
 export async function listMessages(params: {
@@ -97,6 +119,14 @@ export async function listMessages(params: {
   };
 }
 
+async function recipientTargetLanguages(conversationId: string, senderId: string): Promise<string[]> {
+  const members = await prisma.conversationMember.findMany({
+    where: { conversationId, userId: { not: senderId } },
+    include: { user: { select: { activeLanguage: true } } },
+  });
+  return members.map((member) => member.user.activeLanguage || DEFAULT_LANGUAGE);
+}
+
 export async function sendMessage(params: {
   conversationId: string;
   senderId: string;
@@ -110,7 +140,7 @@ export async function sendMessage(params: {
     include: { receipts: true },
   });
   if (existing) {
-    return { message: toMessageDto(existing, receiptStatus(existing.receipts[0], "sent")) };
+    return { message: await toViewerMessageDto(existing, params.senderId, receiptStatus(existing.receipts[0], "sent")) };
   }
 
   const members = await prisma.conversationMember.findMany({
@@ -121,6 +151,10 @@ export async function sendMessage(params: {
     throw new HttpError(400, ApiErrorCode.VALIDATION_ERROR, "Conversation has no recipient");
   }
 
+  const sender = await viewerProfile(params.senderId);
+  const body = params.body.trim();
+  const sourceLanguage = detectSourceLanguage(body, sender.activeLanguage);
+
   const message = await prisma.$transaction(async (tx) => {
     const created = await tx.message.create({
       data: {
@@ -129,7 +163,9 @@ export async function sendMessage(params: {
         senderId: params.senderId,
         clientId: params.clientId,
         type: "text",
-        body: params.body.trim(),
+        body,
+        sourceLanguage,
+        translations: {},
       },
     });
 
@@ -152,8 +188,12 @@ export async function sendMessage(params: {
     return created;
   });
 
-  const receipts = await prisma.messageReceipt.findMany({ where: { messageId: message.id } });
-  return { message: toMessageDto(message, receiptStatus(receipts[0], "sent")) };
+  const translated = await ensureMessageTranslations(
+    message,
+    await recipientTargetLanguages(params.conversationId, params.senderId),
+  );
+  const receipts = await prisma.messageReceipt.findMany({ where: { messageId: translated.id } });
+  return { message: await toViewerMessageDto(translated, params.senderId, receiptStatus(receipts[0], "sent")) };
 }
 
 export async function editMessage(params: {
@@ -180,9 +220,15 @@ export async function editMessage(params: {
     throw new HttpError(400, ApiErrorCode.VALIDATION_ERROR, "Message body is required");
   }
 
+  const sender = await viewerProfile(params.senderId);
   const updated = await prisma.message.update({
     where: { id: existing.id },
-    data: { body, editedAt: new Date() },
+    data: {
+      body,
+      sourceLanguage: detectSourceLanguage(body, sender.activeLanguage),
+      translations: {},
+      editedAt: new Date(),
+    },
   });
 
   await prisma.conversation.update({
@@ -190,7 +236,29 @@ export async function editMessage(params: {
     data: { updatedAt: new Date() },
   });
 
+  const translated = await ensureMessageTranslations(
+    updated,
+    await recipientTargetLanguages(params.conversationId, params.senderId),
+  );
+
   return {
-    message: toMessageDto(updated, receiptStatus(existing.receipts[0], "sent")),
+    message: await toViewerMessageDto(translated, params.senderId, receiptStatus(existing.receipts[0], "sent")),
   };
+}
+
+export async function viewerMessagePayloads(messageId: string): Promise<Array<{ userId: string; message: SendMessageResponse["message"] }>> {
+  const message = await prisma.message.findUnique({
+    where: { id: messageId },
+    include: { receipts: true, conversation: { include: { members: true } } },
+  });
+  if (!message) {
+    return [];
+  }
+
+  return Promise.all(
+    message.conversation.members.map(async (member) => ({
+      userId: member.userId,
+      message: await toViewerMessageDto(message, member.userId),
+    })),
+  );
 }

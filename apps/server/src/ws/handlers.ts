@@ -69,7 +69,7 @@ async function handleMessageSend(socket: ChatSocket, payload: unknown): Promise<
       clientId: parsed.data.clientId,
       message: result.message,
     });
-    broadcastMessageNew(result.message);
+    await broadcastMessageNew(result.message.id);
   } catch (error) {
     emitHandlerError(socket, error, parsed.data.clientId);
   }
@@ -142,7 +142,7 @@ async function handleMessageEdit(socket: ChatSocket, payload: unknown): Promise<
       senderId: socket.data.userId as string,
       body: parsed.data.body,
     });
-    broadcastMessageUpdated(result.message);
+    await broadcastMessageUpdated(result.message.id);
   } catch (error) {
     emitHandlerError(socket, error);
   }

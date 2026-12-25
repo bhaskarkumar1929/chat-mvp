@@ -4,7 +4,9 @@ import { prisma } from "../db";
 import { HttpError } from "../http/errors";
 import { directConversationKey } from "../ids";
 import { receiptStatus, toConversationDto } from "../mappers";
+import { ensureMessageTranslations } from "./message-translation";
 import { getPresence } from "./presence.service";
+import { DEFAULT_LANGUAGE } from "@chat-mvp/shared";
 
 async function requireMembership(conversationId: string, userId: string) {
   const membership = await prisma.conversationMember.findUnique({
@@ -34,7 +36,15 @@ async function toDtoForUser(conversationId: string, userId: string): Promise<Con
     throw new HttpError(403, ApiErrorCode.FORBIDDEN, "You are not a member of this conversation");
   }
 
-  const lastMessage = conversation.lastMessage;
+  const viewer = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, activeLanguage: true },
+  });
+  const lastMessage = conversation.lastMessage
+    ? conversation.lastMessage.senderId === userId
+      ? conversation.lastMessage
+      : await ensureMessageTranslations(conversation.lastMessage, [viewer?.activeLanguage || DEFAULT_LANGUAGE])
+    : null;
   const lastMessageStatus = lastMessage
     ? receiptStatus(
         lastMessage.receipts.find((receipt) => receipt.userId !== lastMessage.senderId),
@@ -57,6 +67,7 @@ async function toDtoForUser(conversationId: string, userId: string): Promise<Con
     lastMessageStatus,
     unreadCount,
     presence: await getPresence(peerMember.user.id),
+    viewer: { id: userId, activeLanguage: viewer?.activeLanguage || DEFAULT_LANGUAGE },
   });
 }
 
