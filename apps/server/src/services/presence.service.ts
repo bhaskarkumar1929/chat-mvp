@@ -91,10 +91,14 @@ export async function markOffline(userId: string): Promise<PresenceDto | null> {
     return null;
   }
   const lastSeenAt = new Date();
-  await prisma.user.update({
-    where: { id: userId },
-    data: { lastSeenAt },
-  });
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastSeenAt },
+    });
+  } catch {
+    return null;
+  }
   const payload: PresenceDto = {
     userId,
     status: "offline",

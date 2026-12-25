@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -61,6 +61,7 @@ export default function ChatScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const session = useSession();
+  const router = useRouter();
   const params = useLocalSearchParams<{ conversationId: string }>();
   const conversationId = Array.isArray(params.conversationId) ? params.conversationId[0] : params.conversationId;
   const listRef = useRef<FlatList<LocalMessage>>(null);
@@ -248,6 +249,10 @@ export default function ChatScreen() {
       senderId: session.user.id,
       type: 'text',
       body,
+      originalText: body,
+      sourceLanguage: session.user.activeLanguage,
+      translatedText: null,
+      displayLanguage: session.user.activeLanguage,
       createdAt: new Date().toISOString(),
       editedAt: null,
       status: 'sent',
@@ -305,6 +310,11 @@ export default function ChatScreen() {
               <ThemedText type="smallBold">{conversation?.peer.displayName ?? 'Chat'}</ThemedText>
               <PresenceLabel presence={presence} />
             </View>
+          ),
+          headerRight: () => (
+            <Pressable onPress={() => router.push('/settings')} hitSlop={8}>
+              <ThemedText type="linkPrimary">Languages</ThemedText>
+            </Pressable>
           ),
         }}
       />

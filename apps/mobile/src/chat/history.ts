@@ -1,4 +1,4 @@
-import type { MessageDto, MessageStatus, PresenceDto } from '@chat-mvp/shared';
+import { languageEnglishName, type MessageDto, type MessageStatus, type PresenceDto } from '@chat-mvp/shared';
 
 export type LocalMessage = MessageDto & {
   pending?: boolean;
@@ -146,6 +146,22 @@ export function applyMessageEdit(existing: LocalMessage[], message: MessageDto):
   return existing.map((item) =>
     item.id === message.id || item.clientId === message.clientId ? mergeServerMessage(item, message) : item,
   );
+}
+
+export function visibleMessageBody(message: Pick<LocalMessage, 'body' | 'originalText'>, showOriginal: boolean): string {
+  if (showOriginal) {
+    return message.originalText || message.body;
+  }
+  return message.body;
+}
+
+export function translationCaption(
+  message: Pick<LocalMessage, 'translatedText' | 'sourceLanguage' | 'originalText'>,
+): string | null {
+  if (!message.translatedText || message.translatedText === message.originalText) {
+    return null;
+  }
+  return `Translated from ${languageEnglishName(message.sourceLanguage)}`;
 }
 
 export function receiptLabel(status: MessageStatus, pending?: boolean, failed?: boolean): string {

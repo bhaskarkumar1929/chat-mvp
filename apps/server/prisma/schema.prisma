@@ -12,6 +12,8 @@ model User {
   email        String    @unique
   passwordHash String    @map("password_hash")
   displayName  String    @map("display_name") @db.VarChar(80)
+  preferredLanguages String[] @default(["en"]) @map("preferred_languages")
+  activeLanguage     String   @default("en") @map("active_language")
   lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
@@ -80,6 +82,8 @@ model Message {
   clientId       String   @map("client_id") @db.Uuid
   type           String
   body           String
+  sourceLanguage String   @default("en") @map("source_language")
+  translations   Json     @default("{}")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   editedAt       DateTime? @map("edited_at") @db.Timestamptz
 

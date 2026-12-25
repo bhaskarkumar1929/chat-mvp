@@ -51,6 +51,13 @@ async function applyAuth(nextUser: UserDto, tokens: { accessToken: string; refre
   emit();
 }
 
+export function updateSessionUser(nextUser: UserDto): void {
+  user = nextUser;
+  if (status === 'signedIn') {
+    emit();
+  }
+}
+
 export function getSessionSnapshot(): SessionSnapshot {
   return { status, user };
 }

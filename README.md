@@ -107,3 +107,17 @@ On Socket.IO `connect`, the app calls `GET /api/v1/sync?since=<lastSyncAt>`, mer
 9. Retry a send with the same `clientId` (or let a pending send retry after reconnect) and confirm only one row exists for that `clientId`.
 
 Phase 2 media uploads are stubbed in `apps/server/src/media/storage.ts` and currently return `NOT_IMPLEMENTED`.
+
+## Translation
+
+Each user can pick one language from **Languages** on the chats screen. Incoming messages are shown in that language. Tap **Translated from [Lang]** to view the original text.
+
+The default provider is Google Translate. To use LibreTranslate or the official Google Cloud API instead:
+
+```bash
+TRANSLATION_PROVIDER=http
+TRANSLATION_API_URL=https://libretranslate.com
+TRANSLATION_API_KEY=your-key
+```
+
+If the provider is `none` or a translation fails, the original message is delivered unchanged. After pulling this change, stop the API on Windows, then run `pnpm --filter @chat-mvp/server prisma:migrate` and `pnpm --filter @chat-mvp/server prisma:seed`.

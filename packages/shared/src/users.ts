@@ -3,6 +3,17 @@ export type UserDto = {
   email: string;
   displayName: string;
   lastSeenAt: string | null;
+  preferredLanguages: string[];
+  activeLanguage: string;
+};
+
+export type UpdateLanguagePreferencesRequest = {
+  preferredLanguages: string[];
+  activeLanguage: string;
+};
+
+export type UpdateLanguagePreferencesResponse = {
+  user: UserDto;
 };
 
 export type PresenceDto = {

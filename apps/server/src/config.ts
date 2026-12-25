@@ -22,4 +22,7 @@ export const config = {
   jwtRefreshSecret: required("JWT_REFRESH_SECRET", "change-me"),
   accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? "15m",
   refreshTokenTtlDays: 30,
+  translationProvider: process.env.TRANSLATION_PROVIDER ?? "google",
+  translationApiUrl: process.env.TRANSLATION_API_URL ?? "",
+  translationApiKey: process.env.TRANSLATION_API_KEY ?? "",
 };

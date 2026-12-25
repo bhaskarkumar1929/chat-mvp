@@ -66,6 +66,9 @@ export default function InboxScreen() {
         <View style={styles.toolbar}>
           <ThemedText themeColor="textSecondary">{session.user?.displayName}</ThemedText>
           <View style={styles.toolbarActions}>
+            <Pressable onPress={() => router.push('/settings')}>
+              <ThemedText type="linkPrimary">Languages</ThemedText>
+            </Pressable>
             <Pressable onPress={() => router.push('/users')}>
               <ThemedText type="linkPrimary">New chat</ThemedText>
             </Pressable>

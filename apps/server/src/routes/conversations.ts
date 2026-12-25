@@ -99,7 +99,7 @@ conversationsRouter.post(
         clientId: req.body.clientId,
         body: req.body.body,
       });
-      broadcastMessageNew(result.message);
+      await broadcastMessageNew(result.message.id);
       res.status(201).json(result);
     } catch (error) {
       next(error);
@@ -119,7 +119,7 @@ conversationsRouter.patch(
         senderId: (req as AuthenticatedRequest).userId,
         body: req.body.body,
       });
-      broadcastMessageUpdated(result.message);
+      await broadcastMessageUpdated(result.message.id);
       res.json(result);
     } catch (error) {
       next(error);

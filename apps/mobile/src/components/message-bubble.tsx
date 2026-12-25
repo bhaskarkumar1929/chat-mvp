@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { receiptTicks, type LocalMessage } from '@/chat/history';
+import { receiptTicks, translationCaption, visibleMessageBody, type LocalMessage } from '@/chat/history';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -19,7 +20,9 @@ export function MessageBubble({
   const ticks = receiptTicks(message.status, message.pending, message.failed);
   const read = message.status === 'read' && !message.pending && !message.failed;
   const canEdit = mine && !message.pending && !message.failed;
-  const showMeta = Boolean(message.editedAt) || mine;
+  const caption = translationCaption(message);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const showMeta = Boolean(message.editedAt) || mine || Boolean(caption);
 
   function handleEdit() {
     if (!canEdit) {
@@ -40,7 +43,14 @@ export function MessageBubble({
         style={styles.bubblePressable}
       >
         <ThemedView type={mine ? 'backgroundSelected' : 'backgroundElement'} style={styles.bubble}>
-          <ThemedText>{message.body}</ThemedText>
+          <ThemedText>{visibleMessageBody(message, showOriginal)}</ThemedText>
+          {caption ? (
+            <Pressable onPress={() => setShowOriginal((current) => !current)} hitSlop={8}>
+              <ThemedText type="small" themeColor="textSecondary">
+                {showOriginal ? 'Show translation' : caption}
+              </ThemedText>
+            </Pressable>
+          ) : null}
           {showMeta ? (
             <View style={styles.meta}>
               {message.editedAt ? (
