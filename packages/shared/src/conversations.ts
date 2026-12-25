@@ -11,8 +11,16 @@ export type ConversationDto = {
   updatedAt: string;
 };
 
+export type ConversationListItemDto = ConversationDto;
+
 export type ConversationListResponse = {
   items: ConversationDto[];
+};
+
+export type SyncResponse = {
+  serverTime: string;
+  conversations: ConversationListItemDto[];
+  messages: MessageDto[];
 };
 
 export type CreateConversationRequest = {

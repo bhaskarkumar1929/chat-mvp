@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { redis } from "../src/redis";
-import { connectTestSocket, startTestSocketServer, waitForEvent, type TestSocket } from "./ws-helpers";
+import { connectTestSocket, startTestSocketServer, waitForEvent, waitForReady, type TestSocket } from "./ws-helpers";
 
 const app = createApp();
 
@@ -128,5 +128,49 @@ describe("socket.io messaging", () => {
 
     const payload = await inbound;
     expect(payload.message.body).toBe("hello rest fanout");
+  });
+
+  it("fills a gap after Bob disconnects and retries one clientId once", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    const conversationId = created.body.conversation.id as string;
+
+    const bobSocket = connectTestSocket(url, bob.accessToken);
+    sockets.push(bobSocket);
+    await waitForReady(bobSocket);
+    bobSocket.close();
+
+    const since = new Date().toISOString();
+    const aliceSocket = connectTestSocket(url, alice.accessToken);
+    sockets.push(aliceSocket);
+    await waitForReady(aliceSocket);
+
+    for (const body of ["gap 1", "gap 2", "gap 3"]) {
+      const ack = waitForEvent<{ message: { body: string } }>(aliceSocket, "message:ack");
+      aliceSocket.emit("message:send", { clientId: randomUUID(), conversationId, body });
+      await expect(ack).resolves.toMatchObject({ message: { body } });
+    }
+
+    const sync = await request(app)
+      .get(`/api/v1/sync?since=${encodeURIComponent(since)}`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(sync.status).toBe(200);
+    expect(sync.body.messages.map((item: { body: string }) => item.body)).toEqual(["gap 1", "gap 2", "gap 3"]);
+
+    const clientId = randomUUID();
+    const first = waitForEvent<{ message: { id: string } }>(aliceSocket, "message:ack");
+    aliceSocket.emit("message:send", { clientId, conversationId, body: "retry once" });
+    const firstAck = await first;
+    const second = waitForEvent<{ message: { id: string } }>(aliceSocket, "message:ack");
+    aliceSocket.emit("message:send", { clientId, conversationId, body: "retry once" });
+    const secondAck = await second;
+    expect(secondAck.message.id).toBe(firstAck.message.id);
+
+    const rows = await prisma.message.count({ where: { senderId: alice.user.id, clientId } });
+    expect(rows).toBe(1);
   });
 });

@@ -135,6 +135,68 @@ describe("conversations and messages", () => {
     expect(secondPage.body.items.map((item: { body: string }) => item.body)).toEqual(["hello 2", "hello 3"]);
   });
 
+  it("returns catch-up messages after a cursor and via /sync", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    const conversationId = created.body.conversation.id as string;
+
+    const sent: { id: string; body: string }[] = [];
+    for (let i = 1; i <= 3; i += 1) {
+      const response = await request(app)
+        .post(`/api/v1/conversations/${conversationId}/messages`)
+        .set("Authorization", `Bearer ${alice.accessToken}`)
+        .send({ clientId: randomUUID(), body: `catch ${i}` });
+      expect(response.status).toBe(201);
+      sent.push(response.body.message);
+    }
+
+    const after = await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages?after=${sent[0].id}&limit=100`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(after.status).toBe(200);
+    expect(after.body.items.map((item: { body: string }) => item.body)).toEqual(["catch 2", "catch 3"]);
+
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const sync = await request(app)
+      .get(`/api/v1/sync?since=${encodeURIComponent(since)}`)
+      .set("Authorization", `Bearer ${bob.accessToken}`);
+    expect(sync.status).toBe(200);
+    expect(sync.body.serverTime).toBeTruthy();
+    expect(sync.body.messages.map((item: { body: string }) => item.body)).toEqual(["catch 1", "catch 2", "catch 3"]);
+    expect(sync.body.conversations).toHaveLength(1);
+  });
+
+  it("retries a send with the same clientId without inserting a second row", async () => {
+    const alice = await register("alice@example.com", "Alice");
+    const bob = await register("bob@example.com", "Bob");
+    const created = await request(app)
+      .post("/api/v1/conversations")
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ peerUserId: bob.user.id });
+    const conversationId = created.body.conversation.id as string;
+    const clientId = randomUUID();
+
+    const first = await request(app)
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ clientId, body: "once" });
+    const second = await request(app)
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Authorization", `Bearer ${alice.accessToken}`)
+      .send({ clientId, body: "once" });
+    expect(first.status).toBe(201);
+    expect(second.body.message.id).toBe(first.body.message.id);
+
+    const history = await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Authorization", `Bearer ${alice.accessToken}`);
+    expect(history.body.items.filter((item: { clientId: string }) => item.clientId === clientId)).toHaveLength(1);
+  });
+
   it("forbids non-members from reading a conversation", async () => {
     const alice = await register("alice@example.com", "Alice");
     const bob = await register("bob@example.com", "Bob");

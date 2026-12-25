@@ -83,3 +83,27 @@ pnpm --filter mobile start
 ```
 
 Receipts advance `sent` → `delivered` → `read`. Redis tracks `presence:user:{userId}` and `typing:{conversationId}:{userId}` (5s TTL). The chat header shows online/last seen, bubbles show ticks, and the composer emits throttled `typing:start` events.
+
+## Milestone 6 — reconnect, catch-up, and two-device hardening
+
+```bash
+pnpm --filter @chat-mvp/server test
+pnpm --filter mobile test
+pnpm --filter mobile start
+```
+
+On Socket.IO `connect`, the app calls `GET /api/v1/sync?since=<lastSyncAt>`, merges by message id and `clientId`, re-emits receipts, retries pending sends with the original `clientId`, and stores `serverTime` as `lastSyncAt`. `GET /api/v1/conversations/:id/messages?after=<messageId>` returns later messages oldest first.
+
+### Two-device test script
+
+1. Start Postgres, Redis, the API, and two Expo clients (two browsers, a device + simulator, or two simulators).
+2. Sign in as `alice@example.com` on device A and `bob@example.com` on device B. Password: `Password123!`.
+3. From A, search for Bob and open the 1:1 thread. Confirm B appears online.
+4. Send a message from A and confirm B sees it in under a second, then open the thread on B and confirm A’s ticks move to delivered/read.
+5. Type on B and confirm A sees the typing indicator clear on send or after ~5s idle.
+6. Put B in airplane mode (or disconnect B) for about 30 seconds. From A, send 3 messages.
+7. Restore B’s network. Confirm all 3 messages appear in order with no duplicates, and A’s ticks advance after B catches up.
+8. Kill and reopen B’s app. Confirm history, unread/receipts, and last-sync catch-up are correct.
+9. Retry a send with the same `clientId` (or let a pending send retry after reconnect) and confirm only one row exists for that `clientId`.
+
+Phase 2 media uploads are stubbed in `apps/server/src/media/storage.ts` and currently return `NOT_IMPLEMENTED`.

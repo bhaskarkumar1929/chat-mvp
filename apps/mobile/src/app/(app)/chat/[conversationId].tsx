@@ -11,6 +11,7 @@ import {
   applyMessageStatus,
   createClientId,
   markOptimisticFailed,
+  mergeCatchUpMessages,
   mergeOlderPage,
   prependOptimistic,
   reconcileOptimistic,
@@ -33,6 +34,8 @@ import {
   subscribePresence,
   subscribeTyping,
 } from '@/socket/handlers';
+import { setOpenConversationId, subscribeCatchUp } from '@/state/messages';
+import { dequeuePendingSend, enqueuePendingSend } from '@/sync/storage';
 
 const PAGE_SIZE = 20;
 
@@ -91,8 +94,10 @@ export default function ChatScreen() {
         }
       });
 
+    setOpenConversationId(conversationId);
     return () => {
       cancelled = true;
+      setOpenConversationId(null);
     };
   }, [conversationId, session.user?.id]);
 
@@ -135,6 +140,13 @@ export default function ChatScreen() {
       }
       setPresence(payload);
     });
+    const unsubscribeCatchUp = subscribeCatchUp((payload) => {
+      const inbound = payload.messages.filter((message) => message.conversationId === conversationId);
+      if (inbound.length === 0) {
+        return;
+      }
+      setMessages((current) => mergeCatchUpMessages(current, inbound));
+    });
 
     return () => {
       unsubscribeAck();
@@ -142,6 +154,7 @@ export default function ChatScreen() {
       unsubscribeStatus();
       unsubscribeTyping();
       unsubscribePresence();
+      unsubscribeCatchUp();
     };
   }, [conversation?.peer.id, conversationId, session.user?.id]);
 
@@ -180,13 +193,16 @@ export default function ChatScreen() {
     };
 
     setMessages((current) => prependOptimistic(current, optimistic));
+    await enqueuePendingSend({ conversationId, clientId, body });
 
     try {
       const ack = await sendSocketMessage({ conversationId, clientId, body });
+      await dequeuePendingSend(clientId);
       setMessages((current) => reconcileOptimistic(current, clientId, ack.message));
     } catch {
       try {
         const result = await sendMessage(conversationId, clientId, body);
+        await dequeuePendingSend(clientId);
         setMessages((current) => reconcileOptimistic(current, clientId, result.message));
       } catch {
         setMessages((current) => markOptimisticFailed(current, clientId));

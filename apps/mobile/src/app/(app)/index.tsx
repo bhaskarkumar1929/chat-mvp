@@ -8,6 +8,7 @@ import { listConversations } from '@/api/conversations';
 import { logout } from '@/auth/session';
 import { useSession } from '@/auth/session-provider';
 import { subscribeMessageNew, subscribePresence } from '@/socket/handlers';
+import { subscribeCatchUp } from '@/state/messages';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -46,9 +47,16 @@ export default function InboxScreen() {
         current.map((item) => (item.peer.id === payload.userId ? { ...item, presence: payload } : item)),
       );
     });
+    const unsubscribeCatchUp = subscribeCatchUp((payload) => {
+      if (payload.conversations.length === 0 && payload.messages.length === 0) {
+        return;
+      }
+      void load();
+    });
     return () => {
       unsubscribeNew();
       unsubscribePresence();
+      unsubscribeCatchUp();
     };
   }, [load]);
 

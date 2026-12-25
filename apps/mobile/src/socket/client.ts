@@ -57,6 +57,7 @@ export function connectChatSocket(): ChatSocket | null {
 
   socket = io(WS_URL, {
     autoConnect: true,
+    reconnection: true,
     transports: ['websocket'],
     auth: { token },
   });

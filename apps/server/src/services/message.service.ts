@@ -14,14 +14,51 @@ async function statusForViewer(messageId: string, senderId: string, viewerId: st
   return receiptStatus(receipts.find((receipt) => receipt.userId === viewerId), "sent");
 }
 
+export async function toViewerMessageDto(
+  message: { id: string; senderId: string } & Parameters<typeof toMessageDto>[0],
+  viewerId: string,
+) {
+  return toMessageDto(message, await statusForViewer(message.id, message.senderId, viewerId));
+}
+
 export async function listMessages(params: {
   conversationId: string;
   userId: string;
   limit: number;
   before?: string;
+  after?: string;
 }): Promise<MessageHistoryResponse> {
   await requireMembership(params.conversationId, params.userId);
   const take = Math.min(Math.max(params.limit, 1), 100);
+
+  if (params.before && params.after) {
+    throw new HttpError(400, ApiErrorCode.VALIDATION_ERROR, "Use either before or after, not both");
+  }
+
+  if (params.after) {
+    const cursor = await prisma.message.findUnique({ where: { id: params.after } });
+    if (!cursor || cursor.conversationId !== params.conversationId) {
+      throw new HttpError(400, ApiErrorCode.VALIDATION_ERROR, "Invalid after cursor");
+    }
+
+    const rows = await prisma.message.findMany({
+      where: {
+        conversationId: params.conversationId,
+        OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: cursor.id } }],
+      },
+      include: { receipts: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: take + 1,
+    });
+
+    const page = rows.slice(0, take);
+    const items = await Promise.all(page.map((message) => toViewerMessageDto(message, params.userId)));
+    return {
+      items,
+      nextBefore: null,
+      nextAfter: rows.length > take ? page[page.length - 1]?.id ?? null : null,
+    };
+  }
 
   let beforeCreatedAt: Date | undefined;
   let beforeId: string | undefined;
@@ -52,12 +89,7 @@ export async function listMessages(params: {
   });
 
   const page = rows.slice(0, take);
-  const items = await Promise.all(
-    page
-      .slice()
-      .reverse()
-      .map(async (message) => toMessageDto(message, await statusForViewer(message.id, message.senderId, params.userId))),
-  );
+  const items = await Promise.all(page.slice().reverse().map((message) => toViewerMessageDto(message, params.userId)));
 
   return {
     items,

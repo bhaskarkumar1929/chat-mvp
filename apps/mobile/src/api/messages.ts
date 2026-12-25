@@ -4,11 +4,16 @@ import { apiRequest } from '@/api/client';
 
 export function listMessages(
   conversationId: string,
-  options: { limit?: number; before?: string } = {},
+  options: { limit?: number; before?: string; after?: string } = {},
 ): Promise<MessageHistoryResponse> {
-  const params = new URLSearchParams({ limit: String(options.limit ?? 30) });
+  const params = new URLSearchParams({
+    limit: String(options.limit ?? (options.after ? 100 : 30)),
+  });
   if (options.before) {
     params.set('before', options.before);
+  }
+  if (options.after) {
+    params.set('after', options.after);
   }
   return apiRequest<MessageHistoryResponse>(`/api/v1/conversations/${conversationId}/messages?${params.toString()}`);
 }

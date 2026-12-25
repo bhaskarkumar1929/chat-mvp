@@ -5,6 +5,7 @@ import { errorHandler } from "./http/errors";
 import { authRouter } from "./routes/auth";
 import { conversationsRouter } from "./routes/conversations";
 import { healthRouter } from "./routes/health";
+import { syncRouter } from "./routes/sync";
 import { usersRouter } from "./routes/users";
 
 export function createApp(): Express {
@@ -16,6 +17,7 @@ export function createApp(): Express {
   app.use(authRouter);
   app.use(usersRouter);
   app.use(conversationsRouter);
+  app.use(syncRouter);
 
   app.get("/", (_req, res) => {
     res.json({ name: "chat-mvp-server", status: "ok" });

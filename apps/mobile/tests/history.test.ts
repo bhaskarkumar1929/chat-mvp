@@ -4,6 +4,7 @@ import {
   appendInboundMessage,
   applyMessageStatus,
   formatPresence,
+  mergeCatchUpMessages,
   mergeOlderPage,
   receiptLabel,
   receiptTicks,
@@ -59,5 +60,24 @@ describe('history helpers', () => {
   it('formats online and last-seen presence', () => {
     expect(formatPresence({ userId: 'u1', status: 'online', lastSeenAt: null })).toBe('Online');
     expect(formatPresence({ userId: 'u1', status: 'offline', lastSeenAt: null })).toBe('Offline');
+  });
+
+  it('merges catch-up messages by id and clientId without duplicates', () => {
+    const optimistic = {
+      ...message('client-1', 'hello'),
+      id: 'client-1',
+      clientId: 'client-1',
+      pending: true,
+    };
+    const merged = mergeCatchUpMessages(
+      [optimistic, message('2', 'two')],
+      [
+        { ...message('server-1', 'hello'), clientId: 'client-1', createdAt: '2026-12-24T00:00:01.000Z' },
+        { ...message('3', 'three'), createdAt: '2026-12-24T00:00:02.000Z' },
+        { ...message('2', 'two'), createdAt: '2026-12-24T00:00:00.000Z' },
+      ],
+    );
+    expect(merged.map((item) => item.id)).toEqual(['3', 'server-1', '2']);
+    expect(merged.find((item) => item.clientId === 'client-1')?.pending).toBe(false);
   });
 });

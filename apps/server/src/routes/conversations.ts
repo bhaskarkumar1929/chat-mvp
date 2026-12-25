@@ -66,13 +66,16 @@ conversationsRouter.get("/api/v1/conversations/:conversationId", requireAuth, as
 
 conversationsRouter.get("/api/v1/conversations/:conversationId/messages", requireAuth, async (req, res, next) => {
   try {
-    const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 30;
+    const after = typeof req.query.after === "string" ? req.query.after : undefined;
+    const defaultLimit = after ? 100 : 30;
+    const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : defaultLimit;
     const before = typeof req.query.before === "string" ? req.query.before : undefined;
     const result = await listMessages({
       conversationId: routeParam(req.params.conversationId),
       userId: (req as AuthenticatedRequest).userId,
-      limit: Number.isFinite(limit) ? limit : 30,
+      limit: Number.isFinite(limit) ? limit : defaultLimit,
       before,
+      after,
     });
     res.json(result);
   } catch (error) {

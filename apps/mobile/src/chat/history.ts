@@ -32,6 +32,38 @@ export function prependOptimistic(existing: LocalMessage[], message: LocalMessag
   return [message, ...existing.filter((item) => item.clientId !== message.clientId)];
 }
 
+export function mergeCatchUpMessages(existing: LocalMessage[], incoming: MessageDto[]): LocalMessage[] {
+  const byClientId = new Map<string, LocalMessage>();
+  const idToClientId = new Map<string, string>();
+
+  for (const item of existing) {
+    byClientId.set(item.clientId, item);
+    idToClientId.set(item.id, item.clientId);
+  }
+
+  for (const message of incoming) {
+    const existingClientId = byClientId.has(message.clientId)
+      ? message.clientId
+      : idToClientId.get(message.id);
+    const current = existingClientId ? byClientId.get(existingClientId) : undefined;
+    if (current && current.clientId !== message.clientId) {
+      byClientId.delete(current.clientId);
+    }
+    byClientId.set(message.clientId, {
+      ...(current ?? message),
+      ...message,
+      pending: false,
+      failed: false,
+    });
+    idToClientId.set(message.id, message.clientId);
+  }
+
+  return [...byClientId.values()].sort((left, right) => {
+    const time = right.createdAt.localeCompare(left.createdAt);
+    return time !== 0 ? time : right.id.localeCompare(left.id);
+  });
+}
+
 export function appendInboundMessage(existing: LocalMessage[], message: MessageDto): LocalMessage[] {
   const matchIndex = existing.findIndex((item) => item.id === message.id || item.clientId === message.clientId);
   if (matchIndex >= 0) {

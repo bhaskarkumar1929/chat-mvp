@@ -19,6 +19,7 @@ export type SendMessageRequest = {
 export type MessageHistoryResponse = {
   items: MessageDto[];
   nextBefore: string | null;
+  nextAfter?: string | null;
 };
 
 export type SendMessageResponse = {
