@@ -1,0 +1,25 @@
+import type { MessageHistoryResponse, SendMessageResponse } from '@chat-mvp/shared';
+
+import { apiRequest } from '@/api/client';
+
+export function listMessages(
+  conversationId: string,
+  options: { limit?: number; before?: string } = {},
+): Promise<MessageHistoryResponse> {
+  const params = new URLSearchParams({ limit: String(options.limit ?? 30) });
+  if (options.before) {
+    params.set('before', options.before);
+  }
+  return apiRequest<MessageHistoryResponse>(`/api/v1/conversations/${conversationId}/messages?${params.toString()}`);
+}
+
+export function sendMessage(
+  conversationId: string,
+  clientId: string,
+  body: string,
+): Promise<SendMessageResponse> {
+  return apiRequest<SendMessageResponse>(`/api/v1/conversations/${conversationId}/messages`, {
+    method: 'POST',
+    body: { clientId, body },
+  });
+}

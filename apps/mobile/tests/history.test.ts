@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+
+import { mergeOlderPage, receiptLabel, replaceWithLatestPage } from '../src/chat/history';
+import type { MessageDto } from '@chat-mvp/shared';
+
+function message(id: string, body: string): MessageDto {
+  return {
+    id,
+    clientId: id,
+    conversationId: 'conversation-1',
+    senderId: 'user-1',
+    type: 'text',
+    body,
+    createdAt: '2026-12-24T00:00:00.000Z',
+    status: 'sent',
+  };
+}
+
+describe('history helpers', () => {
+  it('loads older pages without duplicates and keeps newest-first order', () => {
+    const latest = replaceWithLatestPage([message('3', 'three'), message('4', 'four')]);
+    const merged = mergeOlderPage(latest, [message('1', 'one'), message('2', 'two'), message('3', 'three')]);
+    expect(merged.map((item) => item.id)).toEqual(['4', '3', '2', '1']);
+  });
+
+  it('maps receipt states for display', () => {
+    expect(receiptLabel('sent')).toBe('Sent');
+    expect(receiptLabel('delivered')).toBe('Delivered');
+    expect(receiptLabel('read')).toBe('Read');
+    expect(receiptLabel('sent', true)).toBe('Sending');
+  });
+});

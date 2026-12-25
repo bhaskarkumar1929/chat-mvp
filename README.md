@@ -55,3 +55,12 @@ pnpm --filter @chat-mvp/server test
 ```
 
 Seeded local users: `alice@example.com` / `bob@example.com`, password `Password123!`.
+
+## Milestone 3 — mobile auth, inbox, and history
+
+```bash
+pnpm --filter mobile test
+pnpm --filter mobile start
+```
+
+The Expo app signs in against `http://localhost:4000`, stores the refresh token in SecureStore, and loads conversation history with cursor pagination. On Expo web, the refresh token is kept in `localStorage` because SecureStore is native-only.
