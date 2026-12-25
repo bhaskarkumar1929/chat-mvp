@@ -8,7 +8,16 @@ export type MessageDto = {
   type: "text";
   body: string;
   createdAt: string;
+  editedAt: string | null;
   status: MessageStatus;
+};
+
+export type EditMessageRequest = {
+  body: string;
+};
+
+export type EditMessageResponse = {
+  message: MessageDto;
 };
 
 export type SendMessageRequest = {

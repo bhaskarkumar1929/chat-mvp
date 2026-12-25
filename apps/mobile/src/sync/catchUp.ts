@@ -1,6 +1,6 @@
 import type { MessageDto } from '@chat-mvp/shared';
 
-import { sendMessage } from '@/api/messages';
+import { listMessages, sendMessage } from '@/api/messages';
 import { syncSince } from '@/api/sync';
 import { connectChatSocket, emitConversationRead, emitDelivered, sendSocketMessage } from '@/socket/client';
 import { getOpenConversationId, publishCatchUp } from '@/state/messages';
@@ -64,17 +64,21 @@ export async function runCatchUp(userId: string): Promise<void> {
       }
     }
 
-    const messages = [...sync.messages, ...retried];
+    const openConversationId = getOpenConversationId();
+    const latestOpenThread = openConversationId ? (await listMessages(openConversationId, { limit: 30 })).items : [];
+    const messages = [...sync.messages, ...retried, ...latestOpenThread];
     publishCatchUp({ conversations: sync.conversations, messages });
 
     for (const [conversationId, inbound] of groupInbound(messages, userId)) {
       emitDelivered({ conversationId, messageIds: inbound.map((message) => message.id) });
     }
 
-    const openConversationId = getOpenConversationId();
     if (openConversationId) {
       const threadMessages = messages.filter((message) => message.conversationId === openConversationId);
-      const newest = threadMessages[threadMessages.length - 1];
+      const newest = [...threadMessages].sort((left, right) => {
+        const time = right.createdAt.localeCompare(left.createdAt);
+        return time !== 0 ? time : right.id.localeCompare(left.id);
+      })[0];
       if (newest) {
         emitConversationRead({ conversationId: openConversationId, lastReadMessageId: newest.id });
       }

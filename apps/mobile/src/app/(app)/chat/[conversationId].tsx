@@ -1,22 +1,37 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Dimensions,
+  FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ConversationDto, PresenceDto } from '@chat-mvp/shared';
 
 import { getConversation } from '@/api/conversations';
-import { listMessages, sendMessage } from '@/api/messages';
+import { editMessage, listMessages, sendMessage } from '@/api/messages';
 import { useSession } from '@/auth/session-provider';
 import {
   appendInboundMessage,
+  applyConversationRead,
+  applyMessageEdit,
   applyMessageStatus,
   createClientId,
+  inboundMessageIds,
   markOptimisticFailed,
   mergeCatchUpMessages,
   mergeOlderPage,
   prependOptimistic,
   reconcileOptimistic,
   replaceWithLatestPage,
-  undeliveredInboundIds,
   type LocalMessage,
 } from '@/chat/history';
 import { Composer } from '@/components/composer';
@@ -26,11 +41,14 @@ import { TypingIndicator } from '@/components/typing-indicator';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { emitConversationRead, emitDelivered, sendSocketMessage } from '@/socket/client';
+import { useTheme } from '@/hooks/use-theme';
+import { emitConversationRead, emitDelivered, emitMessageEdit, sendSocketMessage } from '@/socket/client';
 import {
+  subscribeConversationRead,
   subscribeMessageAck,
   subscribeMessageNew,
   subscribeMessageStatus,
+  subscribeMessageUpdated,
   subscribePresence,
   subscribeTyping,
 } from '@/socket/handlers';
@@ -40,9 +58,12 @@ import { dequeuePendingSend, enqueuePendingSend } from '@/sync/storage';
 const PAGE_SIZE = 20;
 
 export default function ChatScreen() {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const session = useSession();
   const params = useLocalSearchParams<{ conversationId: string }>();
   const conversationId = Array.isArray(params.conversationId) ? params.conversationId[0] : params.conversationId;
+  const listRef = useRef<FlatList<LocalMessage>>(null);
 
   const [conversation, setConversation] = useState<ConversationDto | null>(null);
   const [presence, setPresence] = useState<PresenceDto | null>(null);
@@ -52,6 +73,30 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [editing, setEditing] = useState<LocalMessage | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+
+  function scrollToLatest() {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, (event) => {
+      const overlap = Math.max(0, Dimensions.get('window').height - event.endCoordinates.screenY);
+      setKeyboardHeight(overlap || event.endCoordinates.height);
+      scrollToLatest();
+    });
+    const hide = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!conversationId) {
@@ -67,15 +112,15 @@ export default function ChatScreen() {
         setConversation(conversationResult.conversation);
         setPresence(conversationResult.conversation.presence);
         const latest = replaceWithLatestPage(history.items);
-        setMessages(latest);
+        setMessages((current) => mergeCatchUpMessages(current, history.items));
         setNextBefore(history.nextBefore);
         setError(null);
 
         const userId = session.user?.id;
         if (userId) {
-          const undelivered = undeliveredInboundIds(latest, userId);
-          if (undelivered.length > 0) {
-            emitDelivered({ conversationId, messageIds: undelivered });
+          const inboundIds = inboundMessageIds(latest, userId);
+          if (inboundIds.length > 0) {
+            emitDelivered({ conversationId, messageIds: inboundIds });
           }
         }
         const newest = latest[0];
@@ -126,7 +171,21 @@ export default function ChatScreen() {
       if (payload.conversationId !== conversationId) {
         return;
       }
-      setMessages((current) => applyMessageStatus(current, payload.messageId, payload.status));
+      setMessages((current) => applyMessageStatus(current, payload.messageId, payload.status, payload.clientId));
+    });
+    const unsubscribeRead = subscribeConversationRead((payload) => {
+      if (payload.conversationId !== conversationId || !session.user?.id) {
+        return;
+      }
+      setMessages((current) =>
+        applyConversationRead(current, payload.lastReadMessageId, payload.readerId, session.user!.id),
+      );
+    });
+    const unsubscribeUpdated = subscribeMessageUpdated((payload) => {
+      if (payload.message.conversationId !== conversationId) {
+        return;
+      }
+      setMessages((current) => applyMessageEdit(current, payload.message));
     });
     const unsubscribeTyping = subscribeTyping((payload) => {
       if (payload.conversationId !== conversationId || payload.userId === session.user?.id) {
@@ -152,6 +211,8 @@ export default function ChatScreen() {
       unsubscribeAck();
       unsubscribeNew();
       unsubscribeStatus();
+      unsubscribeRead();
+      unsubscribeUpdated();
       unsubscribeTyping();
       unsubscribePresence();
       unsubscribeCatchUp();
@@ -188,11 +249,13 @@ export default function ChatScreen() {
       type: 'text',
       body,
       createdAt: new Date().toISOString(),
+      editedAt: null,
       status: 'sent',
       pending: true,
     };
 
     setMessages((current) => prependOptimistic(current, optimistic));
+    scrollToLatest();
     await enqueuePendingSend({ conversationId, clientId, body });
 
     try {
@@ -210,6 +273,28 @@ export default function ChatScreen() {
     }
   }
 
+  async function saveEdit() {
+    if (!conversationId || !editing) {
+      return;
+    }
+    const body = editDraft.trim();
+    if (!body) {
+      return;
+    }
+    const messageId = editing.id;
+    setEditing(null);
+    setMessages((current) =>
+      applyMessageEdit(current, { ...editing, body, editedAt: new Date().toISOString() }),
+    );
+    try {
+      const result = await editMessage(conversationId, messageId, body);
+      setMessages((current) => applyMessageEdit(current, result.message));
+    } catch (editError) {
+      emitMessageEdit({ conversationId, messageId, body });
+      setError(editError instanceof Error ? editError.message : 'Unable to edit message');
+    }
+  }
+
   return (
     <ThemedView style={styles.container}>
       <Stack.Screen
@@ -223,7 +308,7 @@ export default function ChatScreen() {
           ),
         }}
       />
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={[styles.flex, { paddingBottom: keyboardHeight }]}>
         {loading ? <ActivityIndicator style={styles.loader} /> : null}
         {error ? (
           <ThemedText themeColor="textSecondary" style={styles.error}>
@@ -232,21 +317,67 @@ export default function ChatScreen() {
         ) : null}
 
         <FlatList
+          ref={listRef}
+          style={styles.flex}
           inverted
           data={messages}
           keyExtractor={(item) => item.clientId}
           contentContainerStyle={styles.list}
+          contentInsetAdjustmentBehavior="never"
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           onEndReached={() => {
             void loadOlder();
           }}
           onEndReachedThreshold={0.2}
           ListFooterComponent={loadingOlder ? <ActivityIndicator /> : undefined}
-          renderItem={({ item }) => <MessageBubble message={item} mine={item.senderId === session.user?.id} />}
+          renderItem={({ item }) => (
+            <MessageBubble
+              message={item}
+              mine={item.senderId === session.user?.id}
+              onEdit={() => {
+                if (item.pending || item.failed) {
+                  return;
+                }
+                setEditing(item);
+                setEditDraft(item.body);
+              }}
+            />
+          )}
         />
 
         <TypingIndicator visible={peerTyping} name={conversation?.peer.displayName} />
-        {conversationId ? <Composer conversationId={conversationId} onSend={handleSend} /> : null}
-      </KeyboardAvoidingView>
+        {conversationId ? (
+          <View style={{ paddingBottom: keyboardHeight > 0 ? 0 : insets.bottom }}>
+            <Composer conversationId={conversationId} onSend={handleSend} onFocus={scrollToLatest} />
+          </View>
+        ) : null}
+      </View>
+
+      <Modal visible={Boolean(editing)} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ThemedView style={styles.modalCard}>
+            <ThemedText type="smallBold">Edit message</ThemedText>
+            <TextInput
+              value={editDraft}
+              onChangeText={setEditDraft}
+              multiline
+              style={[styles.editInput, { color: theme.text, borderColor: theme.backgroundSelected }]}
+            />
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => setEditing(null)}>
+                <ThemedText type="linkPrimary">Cancel</ThemedText>
+              </Pressable>
+              <Pressable onPress={() => void saveEdit()}>
+                <ThemedText type="linkPrimary">Save</ThemedText>
+              </Pressable>
+            </View>
+          </ThemedView>
+        </KeyboardAvoidingView>
+      </Modal>
     </ThemedView>
   );
 }
@@ -267,9 +398,33 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: Spacing.three,
+    paddingRight: Spacing.six,
     gap: Spacing.two,
   },
   headerTitle: {
     alignItems: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    padding: Spacing.four,
+  },
+  modalCard: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  editInput: {
+    minHeight: 80,
+    borderWidth: 1,
+    borderRadius: Spacing.two,
+    padding: Spacing.two,
+    fontSize: 16,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.three,
   },
 });

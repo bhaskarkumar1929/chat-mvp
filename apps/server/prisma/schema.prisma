@@ -81,6 +81,7 @@ model Message {
   type           String
   body           String
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  editedAt       DateTime? @map("edited_at") @db.Timestamptz
 
   conversation          Conversation         @relation("ConversationMessages", fields: [conversationId], references: [id], onDelete: Cascade)
   sender                User                 @relation(fields: [senderId], references: [id])

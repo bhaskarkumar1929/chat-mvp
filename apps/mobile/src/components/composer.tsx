@@ -12,9 +12,11 @@ const TYPING_THROTTLE_MS = 2000;
 export function Composer({
   conversationId,
   onSend,
+  onFocus,
 }: {
   conversationId: string;
   onSend: (body: string) => Promise<void> | void;
+  onFocus?: () => void;
 }) {
   const theme = useTheme();
   const [draft, setDraft] = useState('');
@@ -57,6 +59,7 @@ export function Composer({
       <TextInput
         value={draft}
         onChangeText={handleChange}
+        onFocus={onFocus}
         placeholder="Message"
         placeholderTextColor={theme.textSecondary}
         style={[styles.input, { color: theme.text, borderColor: theme.backgroundSelected }]}
@@ -78,7 +81,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    padding: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.two,
   },
   input: {
     flex: 1,

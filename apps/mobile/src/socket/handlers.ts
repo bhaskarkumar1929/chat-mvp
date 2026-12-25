@@ -3,6 +3,7 @@ import type {
   MessageAckPayload,
   MessageNewPayload,
   MessageStatusPayload,
+  MessageUpdatedPayload,
   PresenceDto,
   TypingUpdatePayload,
 } from '@chat-mvp/shared';
@@ -15,6 +16,7 @@ type StatusListener = (payload: MessageStatusPayload) => void;
 type ReadListener = (payload: ConversationReadBroadcastPayload) => void;
 type TypingListener = (payload: TypingUpdatePayload) => void;
 type PresenceListener = (payload: PresenceDto) => void;
+type UpdatedListener = (payload: MessageUpdatedPayload) => void;
 
 export function subscribeMessageAck(listener: AckListener): () => void {
   const socket = connectChatSocket();
@@ -79,6 +81,17 @@ export function subscribePresence(listener: PresenceListener): () => void {
   socket.on('presence:update', listener);
   return () => {
     socket.off('presence:update', listener);
+  };
+}
+
+export function subscribeMessageUpdated(listener: UpdatedListener): () => void {
+  const socket = connectChatSocket();
+  if (!socket) {
+    return () => undefined;
+  }
+  socket.on('message:updated', listener);
+  return () => {
+    socket.off('message:updated', listener);
   };
 }
 

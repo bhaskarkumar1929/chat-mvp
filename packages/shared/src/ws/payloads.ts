@@ -11,6 +11,7 @@ export const messageDtoSchema = z.object({
   type: z.literal("text"),
   body: z.string(),
   createdAt: z.string(),
+  editedAt: z.string().nullable(),
   status: messageStatusSchema,
 });
 
@@ -43,8 +44,19 @@ export const messageDeliveredPayloadSchema = z.object({
 export const messageStatusPayloadSchema = z.object({
   conversationId: z.string().uuid(),
   messageId: z.string().uuid(),
+  clientId: z.string().uuid().optional(),
   status: messageStatusSchema,
   at: z.string(),
+});
+
+export const messageEditPayloadSchema = z.object({
+  conversationId: z.string().uuid(),
+  messageId: z.string().uuid(),
+  body: z.string().min(1).max(4000),
+});
+
+export const messageUpdatedPayloadSchema = z.object({
+  message: messageDtoSchema,
 });
 
 export const conversationReadPayloadSchema = z.object({
@@ -93,6 +105,8 @@ export type ConversationReadBroadcastPayload = z.infer<typeof conversationReadBr
 export type TypingPayload = z.infer<typeof typingPayloadSchema>;
 export type TypingUpdatePayload = z.infer<typeof typingUpdatePayloadSchema>;
 export type PresenceHeartbeatPayload = z.infer<typeof presenceHeartbeatPayloadSchema>;
+export type MessageEditPayload = z.infer<typeof messageEditPayloadSchema>;
+export type MessageUpdatedPayload = z.infer<typeof messageUpdatedPayloadSchema>;
 export type { PresenceDto };
 
 export function userRoom(userId: string): string {

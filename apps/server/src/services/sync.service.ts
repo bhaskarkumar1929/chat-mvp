@@ -40,7 +40,15 @@ export async function syncSince(userId: string, sinceRaw: string | undefined): P
       : await prisma.message.findMany({
           where: {
             conversationId: { in: conversationIds },
-            ...(since ? { createdAt: { gte: since } } : {}),
+            ...(since
+              ? {
+                  OR: [
+                    { createdAt: { gte: since } },
+                    { editedAt: { gte: since } },
+                    { receipts: { some: { updatedAt: { gte: since } } } },
+                  ],
+                }
+              : {}),
           },
           include: { receipts: true },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],

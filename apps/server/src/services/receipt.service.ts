@@ -45,6 +45,7 @@ export async function markDelivered(params: {
     updates.push({
       conversationId: params.conversationId,
       messageId: receipt.messageId,
+      clientId: receipt.message.clientId,
       status: "delivered",
       at: now.toISOString(),
     });
@@ -100,6 +101,7 @@ export async function markConversationRead(params: {
     statuses.push({
       conversationId: params.conversationId,
       messageId: message.id,
+      clientId: message.clientId,
       status: "read",
       at: now.toISOString(),
     });
