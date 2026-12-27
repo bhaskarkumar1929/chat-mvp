@@ -1,4 +1,10 @@
 import type {
+  CallAcceptedPayload,
+  CallEndedPayload,
+  CallIcePayload,
+  CallIncomingPayload,
+  CallRingingPayload,
+  CallSdpPayload,
   ConversationReadBroadcastPayload,
   MessageAckPayload,
   MessageNewPayload,
@@ -17,5 +23,12 @@ export type ServerToClientEvents = {
   "typing:update": (payload: TypingUpdatePayload) => void;
   "presence:update": (payload: PresenceDto) => void;
   "message:updated": (payload: MessageUpdatedPayload) => void;
+  "call:incoming": (payload: CallIncomingPayload) => void;
+  "call:ringing": (payload: CallRingingPayload) => void;
+  "call:accepted": (payload: CallAcceptedPayload) => void;
+  "call:ended": (payload: CallEndedPayload) => void;
+  "call:offer": (payload: CallSdpPayload) => void;
+  "call:answer": (payload: CallSdpPayload) => void;
+  "call:ice": (payload: CallIcePayload) => void;
   error: (payload: SocketErrorPayload) => void;
 };

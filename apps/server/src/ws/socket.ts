@@ -10,6 +10,7 @@ import { Server } from "socket.io";
 import { verifyAccessToken } from "../auth/tokens";
 import { config } from "../config";
 import { setSocketServer, type ChatServer } from "./broadcast";
+import { endCallsForDisconnectedUser } from "../services/call.service";
 import { markOffline } from "../services/presence.service";
 import { onSocketConnected, registerSocketHandlers } from "./handlers";
 import { joinUserRooms } from "./rooms";
@@ -53,6 +54,7 @@ export async function attachSocketServer(httpServer: HttpServer): Promise<ChatSe
       });
     socket.on("disconnect", () => {
       void markOffline(userId);
+      void endCallsForDisconnectedUser(userId);
     });
   });
 

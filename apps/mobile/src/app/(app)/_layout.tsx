@@ -25,6 +25,7 @@ export default function AppLayout() {
       <Stack.Screen name="users" options={{ title: 'New chat' }} />
       <Stack.Screen name="settings" options={{ title: 'Languages' }} />
       <Stack.Screen name="chat/[conversationId]" options={{ title: 'Chat' }} />
+      <Stack.Screen name="call/[callId]" options={{ title: 'Call', headerShown: false }} />
     </Stack>
   );
 }

@@ -1,4 +1,10 @@
 import type {
+  CallAcceptedPayload,
+  CallEndedPayload,
+  CallIcePayload,
+  CallIncomingPayload,
+  CallRingingPayload,
+  CallSdpPayload,
   ConversationReadBroadcastPayload,
   MessageAckPayload,
   MessageNewPayload,
@@ -93,6 +99,45 @@ export function subscribeMessageUpdated(listener: UpdatedListener): () => void {
   return () => {
     socket.off('message:updated', listener);
   };
+}
+
+function subscribeEvent<T>(event: string, listener: (payload: T) => void): () => void {
+  const socket = connectChatSocket();
+  if (!socket) {
+    return () => undefined;
+  }
+  socket.on(event as never, listener as never);
+  return () => {
+    socket.off(event as never, listener as never);
+  };
+}
+
+export function subscribeCallIncoming(listener: (payload: CallIncomingPayload) => void): () => void {
+  return subscribeEvent('call:incoming', listener);
+}
+
+export function subscribeCallRinging(listener: (payload: CallRingingPayload) => void): () => void {
+  return subscribeEvent('call:ringing', listener);
+}
+
+export function subscribeCallAccepted(listener: (payload: CallAcceptedPayload) => void): () => void {
+  return subscribeEvent('call:accepted', listener);
+}
+
+export function subscribeCallEnded(listener: (payload: CallEndedPayload) => void): () => void {
+  return subscribeEvent('call:ended', listener);
+}
+
+export function subscribeCallOffer(listener: (payload: CallSdpPayload) => void): () => void {
+  return subscribeEvent('call:offer', listener);
+}
+
+export function subscribeCallAnswer(listener: (payload: CallSdpPayload) => void): () => void {
+  return subscribeEvent('call:answer', listener);
+}
+
+export function subscribeCallIce(listener: (payload: CallIcePayload) => void): () => void {
+  return subscribeEvent('call:ice', listener);
 }
 
 export function startInboundDeliveryAcks(userId: string): () => void {

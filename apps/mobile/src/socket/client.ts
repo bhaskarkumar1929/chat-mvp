@@ -1,5 +1,9 @@
 import { io, type Socket } from 'socket.io-client';
 import type {
+  CallIcePayload,
+  CallIdPayload,
+  CallInvitePayload,
+  CallSdpPayload,
   ClientToServerEvents,
   ConversationReadPayload,
   MessageAckPayload,
@@ -124,6 +128,34 @@ export function emitTypingStop(payload: TypingPayload) {
 
 export function emitMessageEdit(payload: MessageEditPayload) {
   connectChatSocket()?.emit('message:edit', payload);
+}
+
+export function emitCallInvite(payload: CallInvitePayload) {
+  connectChatSocket()?.emit('call:invite', payload);
+}
+
+export function emitCallAccept(payload: CallIdPayload) {
+  connectChatSocket()?.emit('call:accept', payload);
+}
+
+export function emitCallReject(payload: CallIdPayload) {
+  connectChatSocket()?.emit('call:reject', payload);
+}
+
+export function emitCallHangup(payload: CallIdPayload) {
+  connectChatSocket()?.emit('call:hangup', payload);
+}
+
+export function emitCallOffer(payload: CallSdpPayload) {
+  connectChatSocket()?.emit('call:offer', payload);
+}
+
+export function emitCallAnswer(payload: CallSdpPayload) {
+  connectChatSocket()?.emit('call:answer', payload);
+}
+
+export function emitCallIce(payload: CallIcePayload) {
+  connectChatSocket()?.emit('call:ice', payload);
 }
 
 export function sendSocketMessage(payload: MessageSendPayload, timeoutMs = 4000): Promise<MessageAckPayload> {

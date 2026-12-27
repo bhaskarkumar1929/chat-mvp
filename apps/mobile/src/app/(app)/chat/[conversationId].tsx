@@ -54,6 +54,7 @@ import {
 } from '@/socket/handlers';
 import { setOpenConversationId, subscribeCatchUp } from '@/state/messages';
 import { dequeuePendingSend, enqueuePendingSend } from '@/sync/storage';
+import { startOutgoingCall } from '@/calls/session';
 
 const PAGE_SIZE = 20;
 
@@ -305,16 +306,32 @@ export default function ChatScreen() {
       <Stack.Screen
         options={{
           title: conversation?.peer.displayName ?? 'Chat',
+          headerTitleAlign: 'center',
           headerTitle: () => (
             <View style={styles.headerTitle}>
               <ThemedText type="smallBold">{conversation?.peer.displayName ?? 'Chat'}</ThemedText>
-              <PresenceLabel presence={presence} />
+              <PresenceLabel presence={presence} numberOfLines={1} />
             </View>
           ),
           headerRight: () => (
-            <Pressable onPress={() => router.push('/settings')} hitSlop={8}>
-              <ThemedText type="linkPrimary">Languages</ThemedText>
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={() => {
+                  if (!conversationId || !conversation) {
+                    return;
+                  }
+                  setError(null);
+                  void startOutgoingCall(conversationId, conversation.peer.displayName).catch((callError: unknown) => {
+                    setError(callError instanceof Error ? callError.message : 'Unable to start video call');
+                  });
+                }}
+                hitSlop={8}>
+                <ThemedText type="linkPrimary">Video</ThemedText>
+              </Pressable>
+              <Pressable onPress={() => router.push('/settings')} hitSlop={8}>
+                <ThemedText type="linkPrimary">Languages</ThemedText>
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -413,6 +430,13 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     alignItems: 'center',
+    minWidth: 120,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingRight: Spacing.two,
   },
   modalBackdrop: {
     flex: 1,

@@ -1,5 +1,9 @@
 import {
   ApiErrorCode,
+  callIcePayloadSchema,
+  callIdPayloadSchema,
+  callInvitePayloadSchema,
+  callSdpPayloadSchema,
   conversationReadPayloadSchema,
   messageDeliveredPayloadSchema,
   messageEditPayloadSchema,
@@ -15,6 +19,15 @@ import { editMessage, sendMessage } from "../services/message.service";
 import { markOnline, refreshPresence, startTyping, stopTyping } from "../services/presence.service";
 import { markConversationRead, markDelivered, receiptSenderId } from "../services/receipt.service";
 import { requireMembership } from "../services/conversation.service";
+import {
+  acceptCall,
+  hangupCall,
+  inviteCall,
+  rejectCall,
+  relayAnswer,
+  relayIce,
+  relayOffer,
+} from "../services/call.service";
 import { broadcastMessageNew, broadcastMessageUpdated, getSocketServer } from "./broadcast";
 
 type ChatSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
@@ -40,6 +53,27 @@ export function registerSocketHandlers(socket: ChatSocket): void {
   });
   socket.on("message:edit", (payload) => {
     void handleMessageEdit(socket, payload);
+  });
+  socket.on("call:invite", (payload) => {
+    void handleCallInvite(socket, payload);
+  });
+  socket.on("call:accept", (payload) => {
+    void handleCallAccept(socket, payload);
+  });
+  socket.on("call:reject", (payload) => {
+    void handleCallReject(socket, payload);
+  });
+  socket.on("call:hangup", (payload) => {
+    void handleCallHangup(socket, payload);
+  });
+  socket.on("call:offer", (payload) => {
+    void handleCallOffer(socket, payload);
+  });
+  socket.on("call:answer", (payload) => {
+    void handleCallAnswer(socket, payload);
+  });
+  socket.on("call:ice", (payload) => {
+    void handleCallIce(socket, payload);
   });
 }
 
@@ -167,6 +201,97 @@ async function handleTyping(socket: ChatSocket, payload: unknown, isTyping: bool
     } else {
       await stopTyping(params);
     }
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallInvite(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callInvitePayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:invite payload" });
+    return;
+  }
+  try {
+    await inviteCall(socket.data.userId as string, parsed.data);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallAccept(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callIdPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:accept payload" });
+    return;
+  }
+  try {
+    await acceptCall(socket.data.userId as string, parsed.data.callId);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallReject(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callIdPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:reject payload" });
+    return;
+  }
+  try {
+    await rejectCall(socket.data.userId as string, parsed.data.callId);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallHangup(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callIdPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:hangup payload" });
+    return;
+  }
+  try {
+    await hangupCall(socket.data.userId as string, parsed.data.callId);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallOffer(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callSdpPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:offer payload" });
+    return;
+  }
+  try {
+    await relayOffer(socket.data.userId as string, parsed.data);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallAnswer(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callSdpPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:answer payload" });
+    return;
+  }
+  try {
+    await relayAnswer(socket.data.userId as string, parsed.data);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallIce(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callIcePayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:ice payload" });
+    return;
+  }
+  try {
+    await relayIce(socket.data.userId as string, parsed.data);
   } catch (error) {
     emitHandlerError(socket, error);
   }

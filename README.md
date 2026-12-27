@@ -121,3 +121,41 @@ TRANSLATION_API_KEY=your-key
 ```
 
 If the provider is `none` or a translation fails, the original message is delivered unchanged. After pulling this change, stop the API on Windows, then run `pnpm --filter @chat-mvp/server prisma:migrate` and `pnpm --filter @chat-mvp/server prisma:seed`.
+
+## 1:1 video calls
+
+Open a chat and tap **Video**. The callee gets an incoming call screen with Accept and Decline. Signaling uses the existing Socket.IO connection (`call:invite`, `call:accept`, `call:offer`, `call:answer`, `call:ice`, `call:hangup`). Media uses WebRTC with STUN by default.
+
+Expo Go cannot run native WebRTC. Use Expo web, or a development build:
+
+```bash
+pnpm --filter mobile start
+```
+
+On Android, create the native project and install the development build:
+
+```bash
+cd apps/mobile
+npx expo prebuild
+npx expo run:android
+```
+
+On iPhone, build and install the development client with EAS, then open that app instead of Expo Go:
+
+```bash
+cd apps/mobile
+npx eas-cli login
+npx eas-cli device:create
+npx eas-cli build --platform ios --profile development
+```
+
+After the build finishes, install it from the EAS link on the iPhone, start Metro with `pnpm --filter mobile start`, and open the development build. Two browser windows can also place a call on the same machine: sign in as Alice and Bob, allow camera/microphone, and tap **Video**.
+
+Optional TURN relay, if STUN is not enough across networks:
+
+```bash
+WEBRTC_STUN_URLS=stun:stun.l.google.com:19302
+WEBRTC_TURN_URL=turn:your-turn-host:3478
+WEBRTC_TURN_USERNAME=your-user
+WEBRTC_TURN_CREDENTIAL=your-password
+```

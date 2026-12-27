@@ -1,4 +1,8 @@
 import type {
+  CallIcePayload,
+  CallIdPayload,
+  CallInvitePayload,
+  CallSdpPayload,
   ConversationReadPayload,
   MessageDeliveredPayload,
   MessageEditPayload,
@@ -15,4 +19,11 @@ export type ClientToServerEvents = {
   "typing:stop": (payload: TypingPayload) => void;
   "presence:heartbeat": (payload?: PresenceHeartbeatPayload) => void;
   "message:edit": (payload: MessageEditPayload) => void;
+  "call:invite": (payload: CallInvitePayload) => void;
+  "call:accept": (payload: CallIdPayload) => void;
+  "call:reject": (payload: CallIdPayload) => void;
+  "call:hangup": (payload: CallIdPayload) => void;
+  "call:offer": (payload: CallSdpPayload) => void;
+  "call:answer": (payload: CallSdpPayload) => void;
+  "call:ice": (payload: CallIcePayload) => void;
 };
