@@ -25,4 +25,11 @@ export const config = {
   translationProvider: process.env.TRANSLATION_PROVIDER ?? "google",
   translationApiUrl: process.env.TRANSLATION_API_URL ?? "",
   translationApiKey: process.env.TRANSLATION_API_KEY ?? "",
+  webrtcStunUrls: (process.env.WEBRTC_STUN_URLS ?? "stun:stun.l.google.com:19302")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean),
+  webrtcTurnUrl: process.env.WEBRTC_TURN_URL ?? "",
+  webrtcTurnUsername: process.env.WEBRTC_TURN_USERNAME ?? "",
+  webrtcTurnCredential: process.env.WEBRTC_TURN_CREDENTIAL ?? "",
 };

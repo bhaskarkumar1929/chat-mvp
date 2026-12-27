@@ -97,6 +97,80 @@ export const socketHandshakeAuthSchema = z.object({
   token: z.string().min(1),
 });
 
+export const callInvitePayloadSchema = z.object({
+  callId: z.string().uuid(),
+  conversationId: z.string().uuid(),
+});
+
+export const callIdPayloadSchema = z.object({
+  callId: z.string().uuid(),
+});
+
+export const callSdpSchema = z.object({
+  type: z.enum(["offer", "answer", "pranswer", "rollback"]),
+  sdp: z.string().min(1),
+});
+
+export const callSdpPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  sdp: callSdpSchema,
+});
+
+export const callIceCandidateSchema = z.object({
+  candidate: z.string(),
+  sdpMid: z.string().nullable().optional(),
+  sdpMLineIndex: z.number().int().nullable().optional(),
+  usernameFragment: z.string().nullable().optional(),
+});
+
+export const callIcePayloadSchema = z.object({
+  callId: z.string().uuid(),
+  candidate: callIceCandidateSchema.nullable(),
+});
+
+export const callIncomingPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  fromUserId: z.string().uuid(),
+  fromDisplayName: z.string(),
+});
+
+export const callRingingPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  peerUserId: z.string().uuid(),
+});
+
+export const callAcceptedPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  conversationId: z.string().uuid(),
+});
+
+export const callEndedReasonSchema = z.enum([
+  "hangup",
+  "reject",
+  "busy",
+  "timeout",
+  "unavailable",
+  "disconnect",
+  "cancel",
+]);
+
+export const callEndedPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  reason: callEndedReasonSchema,
+});
+
+export const iceServerSchema = z.object({
+  urls: z.union([z.string(), z.array(z.string())]),
+  username: z.string().optional(),
+  credential: z.string().optional(),
+});
+
+export const iceServersResponseSchema = z.object({
+  iceServers: z.array(iceServerSchema),
+});
+
 export type MessageSendPayload = z.infer<typeof messageSendPayloadSchema>;
 export type MessageAckPayload = z.infer<typeof messageAckPayloadSchema>;
 export type MessageNewPayload = z.infer<typeof messageNewPayloadSchema>;
@@ -111,6 +185,19 @@ export type TypingUpdatePayload = z.infer<typeof typingUpdatePayloadSchema>;
 export type PresenceHeartbeatPayload = z.infer<typeof presenceHeartbeatPayloadSchema>;
 export type MessageEditPayload = z.infer<typeof messageEditPayloadSchema>;
 export type MessageUpdatedPayload = z.infer<typeof messageUpdatedPayloadSchema>;
+export type CallInvitePayload = z.infer<typeof callInvitePayloadSchema>;
+export type CallIdPayload = z.infer<typeof callIdPayloadSchema>;
+export type CallSdp = z.infer<typeof callSdpSchema>;
+export type CallSdpPayload = z.infer<typeof callSdpPayloadSchema>;
+export type CallIceCandidate = z.infer<typeof callIceCandidateSchema>;
+export type CallIcePayload = z.infer<typeof callIcePayloadSchema>;
+export type CallIncomingPayload = z.infer<typeof callIncomingPayloadSchema>;
+export type CallRingingPayload = z.infer<typeof callRingingPayloadSchema>;
+export type CallAcceptedPayload = z.infer<typeof callAcceptedPayloadSchema>;
+export type CallEndedReason = z.infer<typeof callEndedReasonSchema>;
+export type CallEndedPayload = z.infer<typeof callEndedPayloadSchema>;
+export type IceServer = z.infer<typeof iceServerSchema>;
+export type IceServersResponse = z.infer<typeof iceServersResponseSchema>;
 export type { PresenceDto };
 
 export function userRoom(userId: string): string {
