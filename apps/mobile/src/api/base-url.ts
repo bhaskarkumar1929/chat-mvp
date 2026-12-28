@@ -14,10 +14,10 @@ function webBaseUrl(): string | null {
     return origin;
   }
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return 'http://localhost:4001';
+    return 'http://localhost:4011';
   }
   if (hostname) {
-    return `http://${hostname}:4001`;
+    return `http://${hostname}:4011`;
   }
   return null;
 }
