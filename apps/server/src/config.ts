@@ -25,7 +25,7 @@ export const config = {
   translationProvider: process.env.TRANSLATION_PROVIDER ?? "google",
   translationApiUrl: process.env.TRANSLATION_API_URL ?? "",
   translationApiKey: process.env.TRANSLATION_API_KEY ?? "",
-  speechProvider: process.env.SPEECH_PROVIDER ?? "browser",
+  speechProvider: process.env.SPEECH_PROVIDER ?? "translate",
   speechApiKey: process.env.SPEECH_API_KEY ?? process.env.TRANSLATION_API_KEY ?? "",
   speechTtsUrl: process.env.SPEECH_TTS_URL ?? "https://texttospeech.googleapis.com/v1/text:synthesize",
   webrtcStunUrls: (process.env.WEBRTC_STUN_URLS ?? "stun:stun.l.google.com:19302")

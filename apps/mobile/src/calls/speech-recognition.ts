@@ -13,7 +13,7 @@ type BrowserSpeechRecognition = {
   stop: () => void;
 };
 
-function recognitionLanguage(language: string): string {
+export function recognitionLanguage(language: string): string {
   switch (language) {
     case 'en':
       return 'en-US';
@@ -23,6 +23,36 @@ function recognitionLanguage(language: string): string {
       return 'zh-CN';
     case 'pt':
       return 'pt-BR';
+    case 'hi':
+      return 'hi-IN';
+    case 'fr':
+      return 'fr-FR';
+    case 'ar':
+      return 'ar-SA';
+    case 'bn':
+      return 'bn-IN';
+    case 'ja':
+      return 'ja-JP';
+    case 'ko':
+      return 'ko-KR';
+    case 'de':
+      return 'de-DE';
+    case 'ta':
+      return 'ta-IN';
+    case 'te':
+      return 'te-IN';
+    case 'mr':
+      return 'mr-IN';
+    case 'gu':
+      return 'gu-IN';
+    case 'kn':
+      return 'kn-IN';
+    case 'ml':
+      return 'ml-IN';
+    case 'pa':
+      return 'pa-Guru-IN';
+    case 'ur':
+      return 'ur-IN';
     default:
       return language;
   }
@@ -53,10 +83,38 @@ export function startSpeechRecognition(options: {
   const recognition = new Recognition();
   recognition.lang = recognitionLanguage(options.language);
   recognition.continuous = true;
-  recognition.interimResults = false;
+  recognition.interimResults = true;
   let stopped = false;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let failures = 0;
+
+  const restart = () => {
+    if (stopped) {
+      return;
+    }
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+    }
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      if (stopped) {
+        return;
+      }
+      try {
+        recognition.start();
+      } catch {
+        failures += 1;
+        if (failures >= 4) {
+          options.onError('Speech recognition stopped.');
+          return;
+        }
+        restart();
+      }
+    }, 250);
+  };
 
   recognition.onresult = (event) => {
+    failures = 0;
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
       const text = result?.[0]?.transcript?.trim();
@@ -69,16 +127,18 @@ export function startSpeechRecognition(options: {
     if (event.error === 'no-speech' || event.error === 'aborted') {
       return;
     }
-    options.onError(event.error === 'not-allowed' ? 'Microphone speech recognition was blocked.' : 'Speech recognition failed.');
-  };
-  recognition.onend = () => {
-    if (!stopped) {
-      try {
-        recognition.start();
-      } catch {
-        options.onError('Speech recognition stopped.');
+    if (event.error === 'audio-capture' || event.error === 'network') {
+      failures += 1;
+      if (failures < 4) {
+        return;
       }
     }
+    options.onError(
+      event.error === 'not-allowed' ? 'Microphone speech recognition was blocked.' : 'Speech recognition failed.',
+    );
+  };
+  recognition.onend = () => {
+    restart();
   };
 
   try {
@@ -90,6 +150,10 @@ export function startSpeechRecognition(options: {
   return {
     stop() {
       stopped = true;
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+      }
       recognition.onend = null;
       recognition.stop();
     },

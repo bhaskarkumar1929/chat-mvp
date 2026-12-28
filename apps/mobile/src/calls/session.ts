@@ -18,6 +18,8 @@ import {
   handleTranslatedSpeech,
   handleTranslationStatus,
   setCallTranslationMuted,
+  prepareCallTranslation,
+  primeCallTranslation,
   startCallTranslation,
   stopCallTranslation,
   subscribeCallTranslation,
@@ -343,6 +345,7 @@ export async function startOutgoingCall(conversationId: string, peerName: string
       role: 'caller',
       localStream,
     });
+    primeCallTranslation(getSessionSnapshot().user?.activeLanguage ?? 'en');
     emitCallInvite({ callId, conversationId });
   } catch (error) {
     cleanupMedia();
@@ -360,6 +363,7 @@ export async function acceptIncomingCall(): Promise<void> {
   setSnapshot({ phase: 'connecting' });
   try {
     await ensureLocalStream();
+    primeCallTranslation(getSessionSnapshot().user?.activeLanguage ?? 'en');
     emitCallAccept({ callId: snapshot.callId });
   } catch (error) {
     emitCallReject({ callId: snapshot.callId });
@@ -486,6 +490,7 @@ export function startCallSignaling(): () => void {
     return stopCallSignaling;
   }
   started = true;
+  prepareCallTranslation(getSessionSnapshot().user?.activeLanguage ?? 'en');
   unsubscribers = [
     subscribeCallIncoming(onIncoming),
     subscribeCallRinging((payload) => {

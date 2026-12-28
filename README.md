@@ -153,7 +153,7 @@ After the build finishes, install it from the EAS link on the iPhone, start Metr
 
 During a video call, each person hears the other speaker in their selected language. Change the language from **Languages** before the call, or from the call screen during the call. If speech recognition or translation is unavailable, the call keeps the original audio.
 
-Chrome on `localhost` or HTTPS is required for microphone speech recognition. Set `SPEECH_PROVIDER=google` and `SPEECH_API_KEY` to synthesize translated audio on the server. With `SPEECH_PROVIDER=browser`, the receiving browser speaks the translated text. API keys stay on the server.
+Chrome on `localhost` or HTTPS is required for microphone speech recognition. By default the server translates the utterance and returns spoken audio in the listener's language, including Hindi. Set `SPEECH_PROVIDER=google` and `SPEECH_API_KEY` to use Google Cloud Text-to-Speech instead. If server audio is unavailable, the receiving browser speaks the translated text. API keys stay on the server.
 
 Optional TURN relay, if STUN is not enough across networks:
 

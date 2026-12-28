@@ -1,3 +1,5 @@
+export function unlockCallAudio(): void {}
+
 export function enqueueTranslatedSpeech(_input: {
   text: string;
   language: string;

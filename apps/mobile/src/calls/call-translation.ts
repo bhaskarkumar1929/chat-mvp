@@ -3,7 +3,7 @@ import { DEFAULT_LANGUAGE, isSupportedLanguage } from '@chat-mvp/shared';
 
 import { updateLanguagePreferences } from '@/api/users';
 import { updateSessionUser } from '@/auth/session';
-import { enqueueTranslatedSpeech, stopTranslatedSpeech } from '@/calls/speech-playback';
+import { enqueueTranslatedSpeech, stopTranslatedSpeech, unlockCallAudio } from '@/calls/speech-playback';
 import { isSpeechRecognitionAvailable, startSpeechRecognition, type SpeechRecognitionHandle } from '@/calls/speech-recognition';
 import { createClientId } from '@/chat/history';
 import { emitCallLanguage, emitCallSpeech } from '@/socket/client';
@@ -30,7 +30,9 @@ let snapshot: CallTranslationSnapshot = {
 
 let activeCallId: string | null = null;
 let recognition: SpeechRecognitionHandle | null = null;
+let recognitionLanguage: string | null = null;
 let muted = false;
+const pendingSpeech: string[] = [];
 
 function emit() {
   for (const listener of listeners) {
@@ -58,13 +60,40 @@ export function subscribeCallTranslation(listener: Listener): () => void {
 function stopRecognition() {
   recognition?.stop();
   recognition = null;
+  recognitionLanguage = null;
 }
 
-function startRecognition() {
-  stopRecognition();
+function sendSpeech(text: string) {
+  if (!activeCallId || muted) {
+    pendingSpeech.push(text);
+    return;
+  }
+  emitCallSpeech({
+    callId: activeCallId,
+    utteranceId: createClientId(),
+    text,
+    sourceLanguage: snapshot.language,
+  });
+}
+
+function flushPendingSpeech() {
   if (!activeCallId || muted) {
     return;
   }
+  const queued = pendingSpeech.splice(0, pendingSpeech.length);
+  for (const text of queued) {
+    sendSpeech(text);
+  }
+}
+
+function startRecognition() {
+  if (muted) {
+    return;
+  }
+  if (recognition && recognitionLanguage === snapshot.language) {
+    return;
+  }
+  stopRecognition();
   if (!isSpeechRecognitionAvailable()) {
     setSnapshot({
       state: 'unavailable',
@@ -77,15 +106,10 @@ function startRecognition() {
   recognition = startSpeechRecognition({
     language: snapshot.language,
     onFinal(text) {
-      if (!activeCallId || muted) {
+      if (muted) {
         return;
       }
-      emitCallSpeech({
-        callId: activeCallId,
-        utteranceId: createClientId(),
-        text,
-        sourceLanguage: snapshot.language,
-      });
+      sendSpeech(text);
     },
     onError(message) {
       setSnapshot({
@@ -95,6 +119,7 @@ function startRecognition() {
       });
     },
   });
+  recognitionLanguage = recognition ? snapshot.language : null;
 
   if (!recognition) {
     setSnapshot({
@@ -112,23 +137,41 @@ function startRecognition() {
   });
 }
 
-export function startCallTranslation(callId: string, language: string): void {
-  activeCallId = callId;
+export function prepareCallTranslation(language: string): void {
+  setSnapshot({
+    language: isSupportedLanguage(language) ? language : DEFAULT_LANGUAGE,
+  });
+}
+
+export function primeCallTranslation(language: string): void {
+  unlockCallAudio();
   muted = false;
   setSnapshot({
     language: isSupportedLanguage(language) ? language : DEFAULT_LANGUAGE,
+  });
+  startRecognition();
+}
+
+export function startCallTranslation(callId: string, language: string): void {
+  activeCallId = callId;
+  muted = false;
+  unlockCallAudio();
+  setSnapshot({
+    language: isSupportedLanguage(language) ? language : snapshot.language,
     state: 'ready',
     message: 'Live translation is on.',
     muteOriginalAudio: false,
   });
   emitCallLanguage({ callId, language: snapshot.language });
   startRecognition();
+  flushPendingSpeech();
 }
 
 export function stopCallTranslation(): void {
   stopRecognition();
   stopTranslatedSpeech();
   activeCallId = null;
+  pendingSpeech.length = 0;
   muted = false;
   snapshot = {
     state: 'idle',

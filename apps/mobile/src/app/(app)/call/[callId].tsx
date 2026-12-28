@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LANGUAGES, languageEnglishName } from '@chat-mvp/shared';
 
+import { useSession } from '@/auth/session-provider';
 import { useCallSession } from '@/calls/CallProvider';
 import { callPhaseLabel } from '@/calls/labels';
 import { flipCamera, hangupCall, setCallLanguage, toggleCamera, toggleMute } from '@/calls/session';
@@ -15,6 +16,9 @@ export default function CallScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const call = useCallSession();
+  const session = useSession();
+  const selectedLanguage =
+    call.translationState === 'idle' ? (session.user?.activeLanguage ?? call.translationLanguage) : call.translationLanguage;
   const params = useLocalSearchParams<{ callId: string }>();
   const callId = Array.isArray(params.callId) ? params.callId[0] : params.callId;
   const [languageOpen, setLanguageOpen] = useState(false);
@@ -61,7 +65,7 @@ export default function CallScreen() {
                 }}>
                 <ThemedText style={styles.languageOption}>
                   {language.englishName}
-                  {call.translationLanguage === language.code ? ' · Selected' : ''}
+                  {selectedLanguage === language.code ? ' · Selected' : ''}
                 </ThemedText>
               </Pressable>
             ))}
@@ -73,7 +77,7 @@ export default function CallScreen() {
           <ThemedText style={styles.controlLabel}>{call.muted ? 'Unmute' : 'Mute'}</ThemedText>
         </Pressable>
         <Pressable style={styles.control} onPress={() => setLanguageOpen((open) => !open)}>
-          <ThemedText style={styles.controlLabel}>{languageEnglishName(call.translationLanguage)}</ThemedText>
+          <ThemedText style={styles.controlLabel}>{languageEnglishName(selectedLanguage)}</ThemedText>
         </Pressable>
         <Pressable style={styles.control} onPress={toggleCamera}>
           <ThemedText style={styles.controlLabel}>{call.cameraOff ? 'Camera on' : 'Camera off'}</ThemedText>

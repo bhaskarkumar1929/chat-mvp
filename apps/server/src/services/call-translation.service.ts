@@ -166,9 +166,10 @@ export async function translateCallSpeech(params: {
   const listenerId = otherParty(record, params.userId);
   const speakerLanguage = await languageForCallUser(params.callId, params.userId);
   const listenerLanguage = await languageForCallUser(params.callId, listenerId);
-  const detected = params.sourceLanguage && isSupportedLanguage(params.sourceLanguage)
+  const hint = params.sourceLanguage && isSupportedLanguage(params.sourceLanguage)
     ? params.sourceLanguage
-    : detectSourceLanguage(params.text, speakerLanguage);
+    : speakerLanguage;
+  const detected = detectSourceLanguage(params.text, hint);
   const route = routeCallSpeech(detected, listenerLanguage);
 
   const base = {
@@ -190,6 +191,7 @@ export async function translateCallSpeech(params: {
       reason: "same-language",
     };
     emitToUser(listenerId, "call:translated", payload);
+    console.log(`call translation ${route.sourceLanguage}->${route.targetLanguage} fallback same-language`);
     return payload;
   }
 
@@ -217,7 +219,8 @@ export async function translateCallSpeech(params: {
       const speech = await getSpeechService().synthesize(translatedText, route.targetLanguage);
       audioBase64 = speech?.audioBase64 ?? null;
       audioMimeType = speech?.mimeType ?? null;
-    } catch {
+    } catch (error) {
+      console.error("call speech synthesis failed", error instanceof Error ? error.message : error);
       audioBase64 = null;
       audioMimeType = null;
     }
@@ -231,6 +234,9 @@ export async function translateCallSpeech(params: {
       reason: audioBase64 ? null : "browser-speech",
     };
     emitToUser(listenerId, "call:translated", payload);
+    console.log(
+      `call translation ${route.sourceLanguage}->${route.targetLanguage} audio=${audioBase64 ? "yes" : "no"}`,
+    );
     emitStatus(listenerId, {
       callId: params.callId,
       state: "ready",
@@ -239,7 +245,8 @@ export async function translateCallSpeech(params: {
       speakerLanguage: route.sourceLanguage,
     });
     return payload;
-  } catch {
+  } catch (error) {
+    console.error("call speech translation failed", error instanceof Error ? error.message : error);
     const payload: CallTranslatedPayload = {
       ...base,
       translatedText: null,

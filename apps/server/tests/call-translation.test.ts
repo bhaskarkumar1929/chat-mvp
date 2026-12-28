@@ -5,7 +5,15 @@ import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { connectRedis, redis } from "../src/redis";
 import { routeCallSpeech } from "../src/services/call-translation.service";
-import { createMockSpeechService, resetSpeechService, setSpeechService, speechLanguageCode } from "../src/services/speech.service";
+import {
+  chunkSpeechText,
+  createMockSpeechService,
+  createTranslateSpeechService,
+  resetSpeechService,
+  setSpeechService,
+  speechLanguageCode,
+  translateTtsLanguage,
+} from "../src/services/speech.service";
 import { resetTranslationService, setTranslationService, translateText } from "../src/services/translation.service";
 import { connectTestSocket, startTestSocketServer, waitForEvent, waitForReady, type TestSocket } from "./ws-helpers";
 
@@ -65,6 +73,19 @@ describe("call speech routing", () => {
     });
   });
 
+  it("routes Alice English speech to Bob Hindi and Bob Hindi speech to Alice English", () => {
+    expect(routeCallSpeech("en", "hi")).toEqual({
+      sourceLanguage: "en",
+      targetLanguage: "hi",
+      needsTranslation: true,
+    });
+    expect(routeCallSpeech("hi", "en")).toEqual({
+      sourceLanguage: "hi",
+      targetLanguage: "en",
+      needsTranslation: true,
+    });
+  });
+
   it("keeps original audio when both participants selected the same language", () => {
     expect(routeCallSpeech("en", "en").needsTranslation).toBe(false);
   });
@@ -113,6 +134,30 @@ describe("call translation and speech providers", () => {
     expect(speech?.mimeType).toBe("audio/wav");
     expect(speech?.audioBase64).toBeTruthy();
     expect(speechLanguageCode("es")).toBe("es-ES");
+    expect(speechLanguageCode("hi")).toBe("hi-IN");
+    expect(translateTtsLanguage("hi")).toBe("hi");
+  });
+
+  it("splits long translated speech into speakable chunks", () => {
+    const chunks = chunkSpeechText(`${"hello ".repeat(40)}done`);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= 180)).toBe(true);
+  });
+
+  it("returns Hindi audio from the default speech provider", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(Buffer.alloc(128, 1), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg" },
+      })) as typeof fetch;
+    try {
+      const speech = await createTranslateSpeechService().synthesize("नमस्ते", "hi");
+      expect(speech?.mimeType).toBe("audio/mpeg");
+      expect(speech?.audioBase64).toBeTruthy();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 
@@ -144,6 +189,15 @@ describe("live call translation signaling", () => {
         }
         if (targetLanguage === "fr") {
           return `FR:${text}`;
+        }
+        if (sourceLanguage === "en" && targetLanguage === "hi") {
+          return text === "Hello Bob" ? "नमस्ते बॉब" : `HI:${text}`;
+        }
+        if (sourceLanguage === "hi" && targetLanguage === "en") {
+          return text === "नमस्ते Alice" ? "Hello Alice" : `EN:${text}`;
+        }
+        if (sourceLanguage === "en" && targetLanguage === "hi" && text === "Hello Bob") {
+          return "नमस्ते बॉब";
         }
         throw new Error("provider down");
       },
@@ -251,6 +305,92 @@ describe("live call translation signaling", () => {
     await expect(bobHeard).resolves.toMatchObject({
       translatedText: "Hola Bob",
       targetLanguage: "es",
+      fallback: false,
+    });
+  });
+
+  it("delivers Alice English speech to Bob in Hindi and Bob Hindi speech to Alice in English", async () => {
+    const alice = await register("alice-hi@example.com", "Alice");
+    const bob = await register("bob-hi@example.com", "Bob");
+    await setLanguage(alice.accessToken, "en");
+    await setLanguage(bob.accessToken, "hi");
+    const conversationId = await openConversation(alice.accessToken, bob.user.id);
+    const aliceSocket = connectTestSocket(url, alice.accessToken);
+    const bobSocket = connectTestSocket(url, bob.accessToken);
+    sockets.push(aliceSocket, bobSocket);
+    await Promise.all([waitForReady(aliceSocket), waitForReady(bobSocket)]);
+
+    const callId = randomUUID();
+    const incoming = waitForEvent(bobSocket, "call:incoming");
+    aliceSocket.emit("call:invite", { callId, conversationId });
+    await incoming;
+    const accepted = waitForEvent(aliceSocket, "call:accepted");
+    bobSocket.emit("call:accept", { callId });
+    await accepted;
+    const aliceReady = waitForStatus(aliceSocket, "en", "hi");
+    const bobReady = waitForStatus(bobSocket, "hi", "en");
+    aliceSocket.emit("call:language", { callId, language: "en" });
+    bobSocket.emit("call:language", { callId, language: "hi" });
+    await Promise.all([aliceReady, bobReady]);
+
+    const bobHeard = waitForEvent<{
+      translatedText: string | null;
+      targetLanguage: string;
+      fallback: boolean;
+      audioBase64: string | null;
+    }>(bobSocket, "call:translated");
+    aliceSocket.emit("call:speech", {
+      callId,
+      utteranceId: randomUUID(),
+      text: "Hello Bob",
+      sourceLanguage: "en",
+    });
+    await expect(bobHeard).resolves.toMatchObject({
+      translatedText: "नमस्ते बॉब",
+      targetLanguage: "hi",
+      fallback: false,
+    });
+
+    const aliceHeard = waitForEvent<{ translatedText: string | null; targetLanguage: string; fallback: boolean }>(
+      aliceSocket,
+      "call:translated",
+    );
+    bobSocket.emit("call:speech", {
+      callId,
+      utteranceId: randomUUID(),
+      text: "नमस्ते Alice",
+      sourceLanguage: "hi",
+    });
+    await expect(aliceHeard).resolves.toMatchObject({
+      translatedText: "Hello Alice",
+      targetLanguage: "en",
+      fallback: false,
+    });
+  });
+
+  it("translates English speech into Hindi even when the speaker hint is Hindi", async () => {
+    const { bobSocket, aliceSocket, callId } = await startActiveCall();
+    const languageUpdated = waitForStatus(bobSocket, "hi", "en");
+    bobSocket.emit("call:language", { callId, language: "hi" });
+    await languageUpdated;
+
+    const bobHeard = waitForEvent<{
+      translatedText: string | null;
+      targetLanguage: string;
+      sourceLanguage: string;
+      fallback: boolean;
+      audioBase64: string | null;
+    }>(bobSocket, "call:translated");
+    aliceSocket.emit("call:speech", {
+      callId,
+      utteranceId: randomUUID(),
+      text: "Hello Bob",
+      sourceLanguage: "hi",
+    });
+    await expect(bobHeard).resolves.toMatchObject({
+      translatedText: "नमस्ते बॉब",
+      sourceLanguage: "en",
+      targetLanguage: "hi",
       fallback: false,
     });
   });

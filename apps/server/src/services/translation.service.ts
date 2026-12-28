@@ -130,16 +130,40 @@ export function createGoogleTranslationService(): TranslationService {
         tl: googleLanguageCode(targetLanguage),
         q: text,
       });
-      const response = await fetch(`https://clients5.google.com/translate_a/t?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error(`Translation provider returned ${response.status}`);
+      const headers = { "User-Agent": "Mozilla/5.0" };
+      const endpoints = [
+        `https://clients5.google.com/translate_a/t?${params.toString()}`,
+        `https://translate.google.com/translate_a/single?${new URLSearchParams({
+          client: "gtx",
+          sl: googleLanguageCode(sourceLanguage),
+          tl: googleLanguageCode(targetLanguage),
+          dt: "t",
+          q: text,
+        }).toString()}`,
+      ];
+
+      let lastStatus = 0;
+      for (const endpoint of endpoints) {
+        const response = await fetch(endpoint, { headers, redirect: "manual" });
+        lastStatus = response.status;
+        if (!response.ok) {
+          continue;
+        }
+        const contentType = response.headers.get("content-type") ?? "";
+        if (!contentType.includes("json") && !contentType.includes("javascript") && !contentType.includes("text/plain")) {
+          continue;
+        }
+        try {
+          const translated = extractGoogleTranslation((await response.json()) as unknown);
+          if (translated) {
+            return translated;
+          }
+        } catch {
+          continue;
+        }
       }
-      const payload = (await response.json()) as unknown;
-      const translated = extractGoogleTranslation(payload);
-      if (!translated) {
-        throw new Error("Translation provider returned no text");
-      }
-      return translated;
+
+      throw new Error(`Translation provider returned ${lastStatus || "no text"}`);
     },
   };
 }
