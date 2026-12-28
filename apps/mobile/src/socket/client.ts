@@ -14,11 +14,11 @@ import type {
   TypingPayload,
 } from '@chat-mvp/shared';
 
+import { resolveWsBaseUrl } from '@/api/base-url';
 import { getAccessToken, refreshSessionSingleFlight } from '@/auth/session';
 
 export type ChatSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-const WS_URL = process.env.EXPO_PUBLIC_WS_URL ?? process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
 const HEARTBEAT_MS = 25_000;
 
 let socket: ChatSocket | null = null;
@@ -60,7 +60,7 @@ export function connectChatSocket(): ChatSocket | null {
     return socket;
   }
 
-  socket = io(WS_URL, {
+  socket = io(resolveWsBaseUrl(), {
     autoConnect: true,
     reconnection: true,
     transports: ['websocket'],

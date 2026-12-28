@@ -1,3 +1,4 @@
+import { resolveApiBaseUrl } from '@/api/base-url';
 import { ApiRequestError, isApiErrorBody } from '@/api/errors';
 
 export type RequestOptions = {
@@ -6,16 +7,16 @@ export type RequestOptions = {
   accessToken?: string | null;
 };
 
-let apiBaseUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
+let apiBaseUrlOverride: string | null = null;
 let fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis);
 
 export function getApiBaseUrl(): string {
-  return apiBaseUrl;
+  return apiBaseUrlOverride ?? resolveApiBaseUrl();
 }
 
 export function configureApiClient(options: { baseUrl?: string; fetchImpl?: typeof fetch }) {
   if (options.baseUrl) {
-    apiBaseUrl = options.baseUrl;
+    apiBaseUrlOverride = options.baseUrl;
   }
   if (options.fetchImpl) {
     fetchImpl = options.fetchImpl;
@@ -48,7 +49,7 @@ export async function rawRequest<T>(path: string, options: RequestOptions = {}):
     headers.Authorization = `Bearer ${options.accessToken}`;
   }
 
-  const response = await fetchImpl(`${apiBaseUrl}${path}`, {
+  const response = await fetchImpl(`${getApiBaseUrl()}${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),

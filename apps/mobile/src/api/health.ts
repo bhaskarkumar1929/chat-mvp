@@ -1,9 +1,9 @@
 import type { HealthResponse } from '@chat-mvp/shared';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
+import { resolveApiBaseUrl } from '@/api/base-url';
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  const response = await fetch(`${API_URL}/health`);
+  const response = await fetch(`${resolveApiBaseUrl()}/health`);
   if (!response.ok) {
     throw new Error(`Health check failed with HTTP ${response.status}`);
   }
@@ -17,5 +17,5 @@ export async function fetchHealth(): Promise<HealthResponse> {
 }
 
 export function getApiUrl(): string {
-  return API_URL;
+  return resolveApiBaseUrl();
 }

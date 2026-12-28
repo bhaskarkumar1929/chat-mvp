@@ -16,6 +16,7 @@ export type CallMediaStream = {
 };
 
 export type PeerConnectionHandle = {
+  readonly signalingState: string;
   addStream: (stream: CallMediaStream) => void;
   createOffer: () => Promise<CallSdp>;
   createAnswer: () => Promise<CallSdp>;

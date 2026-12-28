@@ -9,6 +9,8 @@ import type {
   IceServer,
 } from '@chat-mvp/shared';
 
+import { Platform } from 'react-native';
+
 import { getIceServers } from '@/api/calls';
 import { createClientId } from '@/chat/history';
 import {
@@ -78,7 +80,11 @@ const listeners = new Set<Listener>();
 let peer: PeerConnectionHandle | null = null;
 let peerStarting: Promise<void> | null = null;
 let pendingIce: Array<CallIceCandidate | null> = [];
+let pendingAnswer: CallSdp | null = null;
 let remoteReady = false;
+let remoteOfferApplied = false;
+let remoteAnswerApplied = false;
+let sdpQueue: Promise<void> = Promise.resolve();
 let started = false;
 let unsubscribers: Array<() => void> = [];
 
@@ -119,8 +125,25 @@ function cleanupMedia() {
   peer = null;
   peerStarting = null;
   pendingIce = [];
+  pendingAnswer = null;
   remoteReady = false;
+  remoteOfferApplied = false;
+  remoteAnswerApplied = false;
+  sdpQueue = Promise.resolve();
   stopMediaStream(snapshot.localStream);
+}
+
+function enqueueSdp(task: () => Promise<void>): Promise<void> {
+  const run = sdpQueue.then(task, task);
+  sdpQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function sdpErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Unable to negotiate call';
 }
 
 function resetToIdle() {
@@ -188,6 +211,7 @@ async function startPeer(role: 'caller' | 'callee') {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       emitCallOffer({ callId: snapshot.callId, sdp: offer });
+      await applyPendingAnswer();
     }
   })();
 
@@ -198,20 +222,63 @@ async function startPeer(role: 'caller' | 'callee') {
   }
 }
 
-async function handleRemoteSdp(sdp: CallSdp, role: 'offer' | 'answer') {
+async function applyPendingAnswer(): Promise<void> {
+  if (!pendingAnswer) {
+    return;
+  }
+  const answer = pendingAnswer;
+  pendingAnswer = null;
+  await applyRemoteSdp(answer, 'answer');
+}
+
+async function applyRemoteSdp(sdp: CallSdp, role: 'offer' | 'answer'): Promise<void> {
   if (!peer) {
-    await startPeer(snapshot.role ?? 'callee');
+    await startPeer(snapshot.role ?? (role === 'offer' ? 'callee' : 'caller'));
+  } else if (peerStarting) {
+    await peerStarting;
   }
   if (!peer || !snapshot.callId) {
+    if (role === 'answer') {
+      pendingAnswer = sdp;
+    }
+    return;
+  }
+
+  if (role === 'answer') {
+    if (remoteAnswerApplied || peer.signalingState === 'stable') {
+      if (!remoteAnswerApplied && peer.signalingState === 'stable') {
+        pendingAnswer = sdp;
+      }
+      return;
+    }
+    if (peer.signalingState !== 'have-local-offer') {
+      pendingAnswer = sdp;
+      return;
+    }
+    await peer.setRemoteDescription(sdp);
+    remoteAnswerApplied = true;
+    remoteReady = true;
+    await flushIce();
+    return;
+  }
+
+  if (remoteOfferApplied || peer.signalingState !== 'stable') {
     return;
   }
   await peer.setRemoteDescription(sdp);
+  remoteOfferApplied = true;
   remoteReady = true;
   await flushIce();
-  if (role === 'offer') {
-    const answer = await peer.createAnswer();
-    await peer.setLocalDescription(answer);
-    emitCallAnswer({ callId: snapshot.callId, sdp: answer });
+  const answer = await peer.createAnswer();
+  await peer.setLocalDescription(answer);
+  emitCallAnswer({ callId: snapshot.callId, sdp: answer });
+}
+
+async function handleRemoteSdp(sdp: CallSdp, role: 'offer' | 'answer'): Promise<void> {
+  try {
+    await enqueueSdp(() => applyRemoteSdp(sdp, role));
+  } catch (error) {
+    setSnapshot({ error: sdpErrorMessage(error) });
   }
 }
 
@@ -220,6 +287,11 @@ export async function startOutgoingCall(conversationId: string, peerName: string
     throw new Error('Already in a call');
   }
   if (!isWebRtcAvailable()) {
+    if (Platform.OS === 'web') {
+      throw new Error(
+        'Video calls on a phone need HTTPS. Open the HTTPS address https://192.168.1.172:8443/login.',
+      );
+    }
     throw new Error(
       'Expo Go cannot start video calls. Use Chrome on this computer, or install a development build on the phone.',
     );
@@ -322,13 +394,34 @@ function onIncoming(payload: CallIncomingPayload) {
   });
 }
 
+function isActiveCallParticipant(callId: string): boolean {
+  return snapshot.callId === callId && (snapshot.phase === 'connecting' || snapshot.phase === 'active');
+}
+
 async function onAccepted(payload: CallAcceptedPayload) {
   if (payload.callId !== snapshot.callId) {
     return;
   }
-  setSnapshot({ phase: 'connecting' });
+
+  if (snapshot.role === 'callee') {
+    if (snapshot.phase === 'incoming') {
+      resetToIdle();
+      return;
+    }
+    if (snapshot.phase !== 'connecting' && snapshot.phase !== 'active') {
+      return;
+    }
+  } else if (snapshot.role === 'caller') {
+    if (snapshot.phase !== 'outgoing' && snapshot.phase !== 'connecting') {
+      return;
+    }
+    setSnapshot({ phase: 'connecting' });
+  } else {
+    return;
+  }
+
   try {
-    await startPeer(snapshot.role ?? 'caller');
+    await startPeer(snapshot.role);
   } catch (error) {
     setSnapshot({ error: error instanceof Error ? error.message : 'Unable to connect call' });
     hangupCall();
@@ -365,17 +458,17 @@ export function startCallSignaling(): () => void {
     }),
     subscribeCallEnded(onEnded),
     subscribeCallOffer((payload: CallSdpPayload) => {
-      if (payload.callId === snapshot.callId) {
+      if (isActiveCallParticipant(payload.callId)) {
         void handleRemoteSdp(payload.sdp, 'offer');
       }
     }),
     subscribeCallAnswer((payload: CallSdpPayload) => {
-      if (payload.callId === snapshot.callId) {
+      if (isActiveCallParticipant(payload.callId)) {
         void handleRemoteSdp(payload.sdp, 'answer');
       }
     }),
     subscribeCallIce((payload: CallIcePayload) => {
-      if (payload.callId !== snapshot.callId) {
+      if (!isActiveCallParticipant(payload.callId)) {
         return;
       }
       if (!remoteReady || !peer) {

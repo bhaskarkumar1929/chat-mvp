@@ -113,6 +113,9 @@ export const createPeerConnection: CreatePeerConnection = (iceServers: IceServer
   });
 
   const handle: PeerConnectionHandle = {
+    get signalingState() {
+      return pc.signalingState;
+    },
     addStream(stream) {
       stream.getTracks().forEach((track) => {
         pc.addTrack(track as never, stream as never);

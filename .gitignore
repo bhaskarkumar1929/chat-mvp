@@ -32,3 +32,6 @@ Thumbs.db
 # IDE
 .idea/
 .vscode/
+
+# Local HTTPS certs and proxy
+.local-https/
