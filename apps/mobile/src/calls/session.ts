@@ -11,7 +11,17 @@ import type {
 
 import { Platform } from 'react-native';
 
+import { getSessionSnapshot } from '@/auth/session';
 import { getIceServers } from '@/api/calls';
+import {
+  changeCallLanguage,
+  handleTranslatedSpeech,
+  handleTranslationStatus,
+  setCallTranslationMuted,
+  startCallTranslation,
+  stopCallTranslation,
+  subscribeCallTranslation,
+} from '@/calls/call-translation';
 import { createClientId } from '@/chat/history';
 import {
   createPeerConnection,
@@ -39,6 +49,8 @@ import {
   subscribeCallIncoming,
   subscribeCallOffer,
   subscribeCallRinging,
+  subscribeCallTranslated,
+  subscribeCallTranslationStatus,
 } from '@/socket/handlers';
 
 export type CallPhase = 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'active' | 'ended';
@@ -55,6 +67,10 @@ export type CallSnapshot = {
   remoteStream: CallMediaStream | null;
   error: string | null;
   endedReason: CallEndedPayload['reason'] | null;
+  translationState: 'idle' | 'ready' | 'translating' | 'fallback' | 'unavailable';
+  translationMessage: string | null;
+  translationLanguage: string;
+  muteOriginalAudio: boolean;
 };
 
 type Listener = (snapshot: CallSnapshot) => void;
@@ -73,6 +89,10 @@ const idleSnapshot: CallSnapshot = {
   remoteStream: null,
   error: null,
   endedReason: null,
+  translationState: 'idle',
+  translationMessage: null,
+  translationLanguage: 'en',
+  muteOriginalAudio: false,
 };
 
 let snapshot: CallSnapshot = idleSnapshot;
@@ -87,6 +107,16 @@ let remoteAnswerApplied = false;
 let sdpQueue: Promise<void> = Promise.resolve();
 let started = false;
 let unsubscribers: Array<() => void> = [];
+let translationStartedFor: string | null = null;
+
+function maybeStartTranslation() {
+  if (!snapshot.callId || snapshot.phase !== 'active' || translationStartedFor === snapshot.callId) {
+    return;
+  }
+  translationStartedFor = snapshot.callId;
+  const language = getSessionSnapshot().user?.activeLanguage ?? 'en';
+  startCallTranslation(snapshot.callId, language);
+}
 
 function emit() {
   for (const listener of listeners) {
@@ -121,6 +151,8 @@ async function loadIceServers(): Promise<IceServer[]> {
 }
 
 function cleanupMedia() {
+  stopCallTranslation();
+  translationStartedFor = null;
   peer?.close();
   peer = null;
   peerStarting = null;
@@ -195,10 +227,12 @@ async function startPeer(role: 'caller' | 'callee') {
       },
       onRemoteStream(stream) {
         setSnapshot({ remoteStream: stream, phase: 'active' });
+        maybeStartTranslation();
       },
       onConnectionState(state) {
         if (state === 'connected') {
           setSnapshot({ phase: 'active' });
+          maybeStartTranslation();
         }
         if (state === 'failed') {
           setSnapshot({ error: 'Call connection failed' });
@@ -360,6 +394,11 @@ export function toggleMute(): void {
     track.enabled = !muted;
   });
   setSnapshot({ muted });
+  setCallTranslationMuted(muted);
+}
+
+export async function setCallLanguage(language: string): Promise<void> {
+  await changeCallLanguage(language);
 }
 
 export function toggleCamera(): void {
@@ -422,6 +461,7 @@ async function onAccepted(payload: CallAcceptedPayload) {
 
   try {
     await startPeer(snapshot.role);
+    maybeStartTranslation();
   } catch (error) {
     setSnapshot({ error: error instanceof Error ? error.message : 'Unable to connect call' });
     hangupCall();
@@ -479,7 +519,22 @@ export function startCallSignaling(): () => void {
         void peer.addIceCandidate(payload.candidate);
       }
     }),
+    subscribeCallTranslated((payload) => {
+      handleTranslatedSpeech(payload);
+    }),
+    subscribeCallTranslationStatus((payload) => {
+      handleTranslationStatus(payload);
+    }),
   ];
+  const unsubscribeTranslation = subscribeCallTranslation((translation) => {
+    setSnapshot({
+      translationState: translation.state,
+      translationMessage: translation.message,
+      translationLanguage: translation.language,
+      muteOriginalAudio: translation.muteOriginalAudio,
+    });
+  });
+  unsubscribers.push(unsubscribeTranslation);
   return stopCallSignaling;
 }
 

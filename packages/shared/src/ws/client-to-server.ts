@@ -2,7 +2,9 @@ import type {
   CallIcePayload,
   CallIdPayload,
   CallInvitePayload,
+  CallLanguagePayload,
   CallSdpPayload,
+  CallSpeechPayload,
   ConversationReadPayload,
   MessageDeliveredPayload,
   MessageEditPayload,
@@ -26,4 +28,6 @@ export type ClientToServerEvents = {
   "call:offer": (payload: CallSdpPayload) => void;
   "call:answer": (payload: CallSdpPayload) => void;
   "call:ice": (payload: CallIcePayload) => void;
+  "call:speech": (payload: CallSpeechPayload) => void;
+  "call:language": (payload: CallLanguagePayload) => void;
 };

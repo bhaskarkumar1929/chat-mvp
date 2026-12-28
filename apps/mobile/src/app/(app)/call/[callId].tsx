@@ -1,11 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LANGUAGES, languageEnglishName } from '@chat-mvp/shared';
 
 import { useCallSession } from '@/calls/CallProvider';
 import { callPhaseLabel } from '@/calls/labels';
-import { flipCamera, hangupCall, toggleCamera, toggleMute } from '@/calls/session';
+import { flipCamera, hangupCall, setCallLanguage, toggleCamera, toggleMute } from '@/calls/session';
 import { VideoView } from '@/calls/VideoView';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -16,6 +17,9 @@ export default function CallScreen() {
   const call = useCallSession();
   const params = useLocalSearchParams<{ callId: string }>();
   const callId = Array.isArray(params.callId) ? params.callId[0] : params.callId;
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [languageError, setLanguageError] = useState<string | null>(null);
+  const [savingLanguage, setSavingLanguage] = useState(false);
 
   useEffect(() => {
     if (call.phase === 'idle' || call.phase === 'ended' || (call.callId && callId && call.callId !== callId)) {
@@ -30,15 +34,46 @@ export default function CallScreen() {
   return (
     <View style={styles.container}>
       <Stack.Screen options={{ headerShown: false }} />
-      <VideoView stream={call.remoteStream} style={styles.remote} />
+      <VideoView stream={call.remoteStream} muted={call.muteOriginalAudio} style={styles.remote} />
       <VideoView stream={call.cameraOff ? null : call.localStream} muted mirror style={styles.local} />
       <View style={[styles.topBar, { paddingTop: insets.top + Spacing.two }]}>
         <ThemedText style={styles.status}>{callPhaseLabel(call.phase, call.peerName)}</ThemedText>
+        {call.translationMessage ? <ThemedText style={styles.translation}>{call.translationMessage}</ThemedText> : null}
         {call.error ? <ThemedText style={styles.error}>{call.error}</ThemedText> : null}
+        {languageError ? <ThemedText style={styles.error}>{languageError}</ThemedText> : null}
       </View>
+      {languageOpen ? (
+        <View style={[styles.languagePanel, { top: insets.top + 72 }]}>
+          <ScrollView>
+            {LANGUAGES.map((language) => (
+              <Pressable
+                key={language.code}
+                disabled={savingLanguage}
+                onPress={() => {
+                  setSavingLanguage(true);
+                  setLanguageError(null);
+                  void setCallLanguage(language.code)
+                    .then(() => setLanguageOpen(false))
+                    .catch((error: unknown) => {
+                      setLanguageError(error instanceof Error ? error.message : 'Unable to change language');
+                    })
+                    .finally(() => setSavingLanguage(false));
+                }}>
+                <ThemedText style={styles.languageOption}>
+                  {language.englishName}
+                  {call.translationLanguage === language.code ? ' · Selected' : ''}
+                </ThemedText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
       <View style={[styles.controls, { paddingBottom: insets.bottom + Spacing.three }]}>
         <Pressable style={styles.control} onPress={toggleMute}>
           <ThemedText style={styles.controlLabel}>{call.muted ? 'Unmute' : 'Mute'}</ThemedText>
+        </Pressable>
+        <Pressable style={styles.control} onPress={() => setLanguageOpen((open) => !open)}>
+          <ThemedText style={styles.controlLabel}>{languageEnglishName(call.translationLanguage)}</ThemedText>
         </Pressable>
         <Pressable style={styles.control} onPress={toggleCamera}>
           <ThemedText style={styles.controlLabel}>{call.cameraOff ? 'Camera on' : 'Camera off'}</ThemedText>
@@ -96,6 +131,24 @@ const styles = StyleSheet.create({
   error: {
     color: '#ffb4b4',
     marginTop: Spacing.one,
+  },
+  translation: {
+    color: '#d1d7db',
+    marginTop: Spacing.one,
+    textAlign: 'center',
+  },
+  languagePanel: {
+    position: 'absolute',
+    right: 16,
+    width: 220,
+    maxHeight: 280,
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    borderRadius: 12,
+    padding: Spacing.two,
+  },
+  languageOption: {
+    color: '#fff',
+    paddingVertical: Spacing.one,
   },
   controls: {
     position: 'absolute',

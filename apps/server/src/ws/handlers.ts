@@ -3,7 +3,9 @@ import {
   callIcePayloadSchema,
   callIdPayloadSchema,
   callInvitePayloadSchema,
+  callLanguagePayloadSchema,
   callSdpPayloadSchema,
+  callSpeechPayloadSchema,
   conversationReadPayloadSchema,
   messageDeliveredPayloadSchema,
   messageEditPayloadSchema,
@@ -28,6 +30,7 @@ import {
   relayIce,
   relayOffer,
 } from "../services/call.service";
+import { setCallLanguage, translateCallSpeech } from "../services/call-translation.service";
 import { broadcastMessageNew, broadcastMessageUpdated, getSocketServer } from "./broadcast";
 
 type ChatSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
@@ -74,6 +77,12 @@ export function registerSocketHandlers(socket: ChatSocket): void {
   });
   socket.on("call:ice", (payload) => {
     void handleCallIce(socket, payload);
+  });
+  socket.on("call:speech", (payload) => {
+    void handleCallSpeech(socket, payload);
+  });
+  socket.on("call:language", (payload) => {
+    void handleCallLanguage(socket, payload);
   });
 }
 
@@ -279,6 +288,38 @@ async function handleCallAnswer(socket: ChatSocket, payload: unknown): Promise<v
   }
   try {
     await relayAnswer(socket.data.userId as string, parsed.data);
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallSpeech(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callSpeechPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:speech payload" });
+    return;
+  }
+  try {
+    await translateCallSpeech({
+      userId: socket.data.userId as string,
+      callId: parsed.data.callId,
+      utteranceId: parsed.data.utteranceId,
+      text: parsed.data.text,
+      sourceLanguage: parsed.data.sourceLanguage,
+    });
+  } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallLanguage(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callLanguagePayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:language payload" });
+    return;
+  }
+  try {
+    await setCallLanguage(socket.data.userId as string, parsed.data.callId, parsed.data.language);
   } catch (error) {
     emitHandlerError(socket, error);
   }

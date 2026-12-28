@@ -37,10 +37,14 @@ export default function LanguageSettingsScreen() {
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
         <ScrollView contentContainerStyle={styles.content}>
           <ThemedText themeColor="textSecondary">
-            Choose one language. Incoming messages are shown in this language.
+            Choose one language. Incoming messages and call speech are translated into this language.
           </ThemedText>
           {error ? <ThemedText themeColor="textSecondary">{error}</ThemedText> : null}
-          {saved ? <ThemedText themeColor="textSecondary">Saved. Incoming messages use this language.</ThemedText> : null}
+          {saved ? (
+            <ThemedText themeColor="textSecondary">
+              Saved. Incoming messages and later call speech use this language.
+            </ThemedText>
+          ) : null}
           <View style={styles.list}>
             {LANGUAGES.map((language) => {
               const selected = active === language.code;

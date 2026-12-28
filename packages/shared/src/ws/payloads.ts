@@ -171,6 +171,40 @@ export const iceServersResponseSchema = z.object({
   iceServers: z.array(iceServerSchema),
 });
 
+export const callSpeechPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  utteranceId: z.string().uuid(),
+  text: z.string().trim().min(1).max(500),
+  sourceLanguage: z.string().min(2).max(8).optional(),
+});
+
+export const callLanguagePayloadSchema = z.object({
+  callId: z.string().uuid(),
+  language: z.string().min(2).max(8),
+});
+
+export const callTranslatedPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  utteranceId: z.string().uuid(),
+  fromUserId: z.string().uuid(),
+  sourceLanguage: z.string(),
+  targetLanguage: z.string(),
+  originalText: z.string(),
+  translatedText: z.string().nullable(),
+  audioBase64: z.string().nullable(),
+  audioMimeType: z.string().nullable(),
+  fallback: z.boolean(),
+  reason: z.string().nullable(),
+});
+
+export const callTranslationStatusPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  state: z.enum(["ready", "translating", "fallback", "unavailable"]),
+  message: z.string(),
+  listenerLanguage: z.string(),
+  speakerLanguage: z.string(),
+});
+
 export type MessageSendPayload = z.infer<typeof messageSendPayloadSchema>;
 export type MessageAckPayload = z.infer<typeof messageAckPayloadSchema>;
 export type MessageNewPayload = z.infer<typeof messageNewPayloadSchema>;
@@ -198,6 +232,10 @@ export type CallEndedReason = z.infer<typeof callEndedReasonSchema>;
 export type CallEndedPayload = z.infer<typeof callEndedPayloadSchema>;
 export type IceServer = z.infer<typeof iceServerSchema>;
 export type IceServersResponse = z.infer<typeof iceServersResponseSchema>;
+export type CallSpeechPayload = z.infer<typeof callSpeechPayloadSchema>;
+export type CallLanguagePayload = z.infer<typeof callLanguagePayloadSchema>;
+export type CallTranslatedPayload = z.infer<typeof callTranslatedPayloadSchema>;
+export type CallTranslationStatusPayload = z.infer<typeof callTranslationStatusPayloadSchema>;
 export type { PresenceDto };
 
 export function userRoom(userId: string): string {

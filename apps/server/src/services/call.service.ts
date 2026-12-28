@@ -16,6 +16,7 @@ import { redis } from "../redis";
 import { config } from "../config";
 import { getSocketServer } from "../ws/broadcast";
 import { requireMembership } from "./conversation.service";
+import { clearCallLanguages } from "./call-translation.service";
 
 const RING_TTL_SECONDS = 45;
 const ACTIVE_TTL_SECONDS = 4 * 60 * 60;
@@ -120,6 +121,7 @@ async function requireParticipant(callId: string, userId: string): Promise<CallR
 
 export async function endCall(record: CallRecord, reason: CallEndedReason): Promise<void> {
   await clearCall(record);
+  await clearCallLanguages(record.callId, record.callerId, record.calleeId);
   const payload: CallEndedPayload = { callId: record.callId, reason };
   emitToUser(record.callerId, "call:ended", payload);
   emitToUser(record.calleeId, "call:ended", payload);

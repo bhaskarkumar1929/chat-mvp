@@ -3,7 +3,9 @@ import type {
   CallIcePayload,
   CallIdPayload,
   CallInvitePayload,
+  CallLanguagePayload,
   CallSdpPayload,
+  CallSpeechPayload,
   ClientToServerEvents,
   ConversationReadPayload,
   MessageAckPayload,
@@ -156,6 +158,14 @@ export function emitCallAnswer(payload: CallSdpPayload) {
 
 export function emitCallIce(payload: CallIcePayload) {
   connectChatSocket()?.emit('call:ice', payload);
+}
+
+export function emitCallSpeech(payload: CallSpeechPayload) {
+  connectChatSocket()?.emit('call:speech', payload);
+}
+
+export function emitCallLanguage(payload: CallLanguagePayload) {
+  connectChatSocket()?.emit('call:language', payload);
 }
 
 export function sendSocketMessage(payload: MessageSendPayload, timeoutMs = 4000): Promise<MessageAckPayload> {

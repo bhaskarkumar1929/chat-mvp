@@ -1,0 +1,232 @@
+import type { CallTranslatedPayload, CallTranslationStatusPayload } from '@chat-mvp/shared';
+import { DEFAULT_LANGUAGE, isSupportedLanguage } from '@chat-mvp/shared';
+
+import { updateLanguagePreferences } from '@/api/users';
+import { updateSessionUser } from '@/auth/session';
+import { enqueueTranslatedSpeech, stopTranslatedSpeech } from '@/calls/speech-playback';
+import { isSpeechRecognitionAvailable, startSpeechRecognition, type SpeechRecognitionHandle } from '@/calls/speech-recognition';
+import { createClientId } from '@/chat/history';
+import { emitCallLanguage, emitCallSpeech } from '@/socket/client';
+
+export type CallTranslationState = 'idle' | 'ready' | 'translating' | 'fallback' | 'unavailable';
+
+export type CallTranslationSnapshot = {
+  state: CallTranslationState;
+  message: string | null;
+  language: string;
+  muteOriginalAudio: boolean;
+};
+
+type Listener = (snapshot: CallTranslationSnapshot) => void;
+
+const listeners = new Set<Listener>();
+
+let snapshot: CallTranslationSnapshot = {
+  state: 'idle',
+  message: null,
+  language: DEFAULT_LANGUAGE,
+  muteOriginalAudio: false,
+};
+
+let activeCallId: string | null = null;
+let recognition: SpeechRecognitionHandle | null = null;
+let muted = false;
+
+function emit() {
+  for (const listener of listeners) {
+    listener(snapshot);
+  }
+}
+
+function setSnapshot(patch: Partial<CallTranslationSnapshot>) {
+  snapshot = { ...snapshot, ...patch };
+  emit();
+}
+
+export function getCallTranslationSnapshot(): CallTranslationSnapshot {
+  return snapshot;
+}
+
+export function subscribeCallTranslation(listener: Listener): () => void {
+  listeners.add(listener);
+  listener(snapshot);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function stopRecognition() {
+  recognition?.stop();
+  recognition = null;
+}
+
+function startRecognition() {
+  stopRecognition();
+  if (!activeCallId || muted) {
+    return;
+  }
+  if (!isSpeechRecognitionAvailable()) {
+    setSnapshot({
+      state: 'unavailable',
+      message: 'Speech recognition is unavailable. Playing original audio.',
+      muteOriginalAudio: false,
+    });
+    return;
+  }
+
+  recognition = startSpeechRecognition({
+    language: snapshot.language,
+    onFinal(text) {
+      if (!activeCallId || muted) {
+        return;
+      }
+      emitCallSpeech({
+        callId: activeCallId,
+        utteranceId: createClientId(),
+        text,
+        sourceLanguage: snapshot.language,
+      });
+    },
+    onError(message) {
+      setSnapshot({
+        state: 'fallback',
+        message: `${message} Playing original audio.`,
+        muteOriginalAudio: false,
+      });
+    },
+  });
+
+  if (!recognition) {
+    setSnapshot({
+      state: 'unavailable',
+      message: 'Speech recognition is unavailable. Playing original audio.',
+      muteOriginalAudio: false,
+    });
+    return;
+  }
+
+  setSnapshot({
+    state: 'ready',
+    message: 'Live translation is on.',
+    muteOriginalAudio: snapshot.muteOriginalAudio,
+  });
+}
+
+export function startCallTranslation(callId: string, language: string): void {
+  activeCallId = callId;
+  muted = false;
+  setSnapshot({
+    language: isSupportedLanguage(language) ? language : DEFAULT_LANGUAGE,
+    state: 'ready',
+    message: 'Live translation is on.',
+    muteOriginalAudio: false,
+  });
+  emitCallLanguage({ callId, language: snapshot.language });
+  startRecognition();
+}
+
+export function stopCallTranslation(): void {
+  stopRecognition();
+  stopTranslatedSpeech();
+  activeCallId = null;
+  muted = false;
+  snapshot = {
+    state: 'idle',
+    message: null,
+    language: snapshot.language,
+    muteOriginalAudio: false,
+  };
+  emit();
+}
+
+export function setCallTranslationMuted(nextMuted: boolean): void {
+  muted = nextMuted;
+  if (muted) {
+    stopRecognition();
+    return;
+  }
+  if (activeCallId) {
+    startRecognition();
+  }
+}
+
+export async function changeCallLanguage(language: string): Promise<void> {
+  if (!isSupportedLanguage(language)) {
+    throw new Error('Unsupported language');
+  }
+  const result = await updateLanguagePreferences([language], language);
+  updateSessionUser(result.user);
+  setSnapshot({ language });
+  if (activeCallId) {
+    emitCallLanguage({ callId: activeCallId, language });
+    startRecognition();
+  }
+}
+
+export function handleTranslatedSpeech(payload: CallTranslatedPayload): void {
+  if (!activeCallId || payload.callId !== activeCallId) {
+    return;
+  }
+  if (payload.fallback || !payload.translatedText) {
+    stopTranslatedSpeech();
+    setSnapshot({
+      state: payload.reason === 'same-language' ? 'ready' : 'fallback',
+      message:
+        payload.reason === 'same-language'
+          ? 'You both selected the same language. Playing original audio.'
+          : 'Translation unavailable. Playing original audio.',
+      muteOriginalAudio: false,
+    });
+    return;
+  }
+
+  setSnapshot({
+    state: 'translating',
+    message: 'Playing translated speech…',
+    muteOriginalAudio: true,
+  });
+  void enqueueTranslatedSpeech({
+    text: payload.translatedText,
+    language: payload.targetLanguage,
+    audioBase64: payload.audioBase64,
+    audioMimeType: payload.audioMimeType,
+  })
+    .then(() => {
+      if (snapshot.state === 'translating') {
+        setSnapshot({ state: 'ready', message: 'Live translation is on.' });
+      }
+    })
+    .catch(() => {
+      setSnapshot({
+        state: 'fallback',
+        message: 'Translated audio could not play. Playing original audio.',
+        muteOriginalAudio: false,
+      });
+    });
+}
+
+export function handleTranslationStatus(payload: CallTranslationStatusPayload): void {
+  if (!activeCallId || payload.callId !== activeCallId) {
+    return;
+  }
+  if (payload.state === 'fallback' || payload.state === 'unavailable') {
+    setSnapshot({
+      state: payload.state,
+      message: payload.message,
+      muteOriginalAudio: false,
+    });
+    return;
+  }
+  if (payload.state === 'ready') {
+    const sameLanguage = payload.listenerLanguage === payload.speakerLanguage;
+    setSnapshot({
+      state: 'ready',
+      message: payload.message,
+      muteOriginalAudio: sameLanguage ? false : snapshot.muteOriginalAudio,
+    });
+    return;
+  }
+  if (payload.state === 'translating') {
+    setSnapshot({ state: 'translating', message: payload.message });
+  }
+}

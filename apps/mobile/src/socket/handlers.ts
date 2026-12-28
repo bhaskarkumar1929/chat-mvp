@@ -3,6 +3,8 @@ import type {
   CallEndedPayload,
   CallIcePayload,
   CallIncomingPayload,
+  CallTranslatedPayload,
+  CallTranslationStatusPayload,
   CallRingingPayload,
   CallSdpPayload,
   ConversationReadBroadcastPayload,
@@ -138,6 +140,16 @@ export function subscribeCallAnswer(listener: (payload: CallSdpPayload) => void)
 
 export function subscribeCallIce(listener: (payload: CallIcePayload) => void): () => void {
   return subscribeEvent('call:ice', listener);
+}
+
+export function subscribeCallTranslated(listener: (payload: CallTranslatedPayload) => void): () => void {
+  return subscribeEvent('call:translated', listener);
+}
+
+export function subscribeCallTranslationStatus(
+  listener: (payload: CallTranslationStatusPayload) => void,
+): () => void {
+  return subscribeEvent('call:translation-status', listener);
 }
 
 export function startInboundDeliveryAcks(userId: string): () => void {

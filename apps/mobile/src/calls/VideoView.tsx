@@ -19,8 +19,9 @@ export function VideoView({ stream, muted = false, mirror = false, style }: Vide
       return;
     }
     node.srcObject = (stream as unknown as MediaStream) ?? null;
+    node.muted = muted;
     void node.play().catch(() => undefined);
-  }, [stream]);
+  }, [muted, stream]);
 
   return (
     <View style={[styles.container, style]}>

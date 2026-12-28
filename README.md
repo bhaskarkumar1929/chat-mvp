@@ -151,6 +151,10 @@ npx eas-cli build --platform ios --profile development
 
 After the build finishes, install it from the EAS link on the iPhone, start Metro with `pnpm --filter mobile start`, and open the development build. Two browser windows can also place a call on the same machine: sign in as Alice and Bob, allow camera/microphone, and tap **Video**.
 
+During a video call, each person hears the other speaker in their selected language. Change the language from **Languages** before the call, or from the call screen during the call. If speech recognition or translation is unavailable, the call keeps the original audio.
+
+Chrome on `localhost` or HTTPS is required for microphone speech recognition. Set `SPEECH_PROVIDER=google` and `SPEECH_API_KEY` to synthesize translated audio on the server. With `SPEECH_PROVIDER=browser`, the receiving browser speaks the translated text. API keys stay on the server.
+
 Optional TURN relay, if STUN is not enough across networks:
 
 ```bash

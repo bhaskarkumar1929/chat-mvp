@@ -13,6 +13,8 @@ export const ClientToServerEvent = {
   CALL_OFFER: "call:offer",
   CALL_ANSWER: "call:answer",
   CALL_ICE: "call:ice",
+  CALL_SPEECH: "call:speech",
+  CALL_LANGUAGE: "call:language",
 } as const;
 
 export const ServerToClientEvent = {
@@ -30,6 +32,8 @@ export const ServerToClientEvent = {
   CALL_OFFER: "call:offer",
   CALL_ANSWER: "call:answer",
   CALL_ICE: "call:ice",
+  CALL_TRANSLATED: "call:translated",
+  CALL_TRANSLATION_STATUS: "call:translation-status",
   ERROR: "error",
 } as const;
 

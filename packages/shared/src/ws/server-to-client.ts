@@ -5,6 +5,8 @@ import type {
   CallIncomingPayload,
   CallRingingPayload,
   CallSdpPayload,
+  CallTranslatedPayload,
+  CallTranslationStatusPayload,
   ConversationReadBroadcastPayload,
   MessageAckPayload,
   MessageNewPayload,
@@ -30,5 +32,7 @@ export type ServerToClientEvents = {
   "call:offer": (payload: CallSdpPayload) => void;
   "call:answer": (payload: CallSdpPayload) => void;
   "call:ice": (payload: CallIcePayload) => void;
+  "call:translated": (payload: CallTranslatedPayload) => void;
+  "call:translation-status": (payload: CallTranslationStatusPayload) => void;
   error: (payload: SocketErrorPayload) => void;
 };
