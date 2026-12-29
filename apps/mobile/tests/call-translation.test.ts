@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isSpeechCaptureAvailable } from '../src/calls/speech-capture';
 import {
   isSpeechRecognitionAvailable,
   liveSpeechTrack,
@@ -24,6 +25,10 @@ describe('call translation language selection', () => {
 
   it('reports speech recognition availability without throwing', () => {
     expect(typeof isSpeechRecognitionAvailable()).toBe('boolean');
+  });
+
+  it('reports call audio capture availability without throwing', () => {
+    expect(typeof isSpeechCaptureAvailable()).toBe('boolean');
   });
 
   it('keeps a live call audio track for speech recognition', () => {

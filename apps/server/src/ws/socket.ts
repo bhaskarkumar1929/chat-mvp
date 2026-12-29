@@ -21,6 +21,7 @@ let subClient: ReturnType<typeof createClient> | null = null;
 export async function attachSocketServer(httpServer: HttpServer): Promise<ChatServer> {
   const io: ChatServer = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     cors: { origin: config.corsOrigin },
+    maxHttpBufferSize: 2_000_000,
   });
 
   pubClient = createClient({ url: config.redisUrl });

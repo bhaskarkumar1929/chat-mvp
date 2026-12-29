@@ -161,6 +161,7 @@ export async function translateCallSpeech(params: {
   utteranceId: string;
   text: string;
   sourceLanguage?: string;
+  preferSourceLanguage?: boolean;
 }): Promise<CallTranslatedPayload> {
   const record = await requireActiveCall(params.callId, params.userId);
   const listenerId = otherParty(record, params.userId);
@@ -169,7 +170,7 @@ export async function translateCallSpeech(params: {
   const hint = params.sourceLanguage && isSupportedLanguage(params.sourceLanguage)
     ? params.sourceLanguage
     : speakerLanguage;
-  const detected = detectSourceLanguage(params.text, hint);
+  const detected = params.preferSourceLanguage ? hint : detectSourceLanguage(params.text, hint);
   const route = routeCallSpeech(detected, listenerLanguage);
 
   const base = {

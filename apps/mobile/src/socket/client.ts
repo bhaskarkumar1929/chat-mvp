@@ -5,6 +5,7 @@ import type {
   CallInvitePayload,
   CallLanguagePayload,
   CallSdpPayload,
+  CallSpeechAudioPayload,
   CallSpeechPayload,
   ClientToServerEvents,
   ConversationReadPayload,
@@ -162,6 +163,10 @@ export function emitCallIce(payload: CallIcePayload) {
 
 export function emitCallSpeech(payload: CallSpeechPayload) {
   connectChatSocket()?.emit('call:speech', payload);
+}
+
+export function emitCallSpeechAudio(payload: CallSpeechAudioPayload) {
+  connectChatSocket()?.emit('call:speech-audio', payload);
 }
 
 export function emitCallLanguage(payload: CallLanguagePayload) {

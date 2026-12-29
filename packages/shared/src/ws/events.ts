@@ -14,6 +14,7 @@ export const ClientToServerEvent = {
   CALL_ANSWER: "call:answer",
   CALL_ICE: "call:ice",
   CALL_SPEECH: "call:speech",
+  CALL_SPEECH_AUDIO: "call:speech-audio",
   CALL_LANGUAGE: "call:language",
 } as const;
 

@@ -12,6 +12,17 @@ import { VideoView } from '@/calls/VideoView';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 
+function leaveCallScreen(
+  router: ReturnType<typeof useRouter>,
+  conversationId: string | null,
+) {
+  if (conversationId) {
+    router.replace({ pathname: '/chat/[conversationId]', params: { conversationId } });
+    return;
+  }
+  router.replace('/');
+}
+
 export default function CallScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -27,13 +38,9 @@ export default function CallScreen() {
 
   useEffect(() => {
     if (call.phase === 'idle' || call.phase === 'ended' || (call.callId && callId && call.callId !== callId)) {
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/');
-      }
+      leaveCallScreen(router, call.conversationId);
     }
-  }, [call.callId, call.phase, callId, router]);
+  }, [call.callId, call.conversationId, call.phase, callId, router]);
 
   return (
     <View style={styles.container}>
@@ -93,9 +100,7 @@ export default function CallScreen() {
           style={[styles.control, styles.hangup]}
           onPress={() => {
             hangupCall();
-            if (router.canGoBack()) {
-              router.back();
-            }
+            leaveCallScreen(router, call.conversationId);
           }}>
           <ThemedText style={styles.controlLabel}>End</ThemedText>
         </Pressable>

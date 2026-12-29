@@ -178,6 +178,14 @@ export const callSpeechPayloadSchema = z.object({
   sourceLanguage: z.string().min(2).max(8).optional(),
 });
 
+export const callSpeechAudioPayloadSchema = z.object({
+  callId: z.string().uuid(),
+  utteranceId: z.string().uuid(),
+  audioBase64: z.string().min(1).max(900_000),
+  mimeType: z.literal("audio/wav"),
+  sourceLanguage: z.string().min(2).max(8).optional(),
+});
+
 export const callLanguagePayloadSchema = z.object({
   callId: z.string().uuid(),
   language: z.string().min(2).max(8),
@@ -233,6 +241,7 @@ export type CallEndedPayload = z.infer<typeof callEndedPayloadSchema>;
 export type IceServer = z.infer<typeof iceServerSchema>;
 export type IceServersResponse = z.infer<typeof iceServersResponseSchema>;
 export type CallSpeechPayload = z.infer<typeof callSpeechPayloadSchema>;
+export type CallSpeechAudioPayload = z.infer<typeof callSpeechAudioPayloadSchema>;
 export type CallLanguagePayload = z.infer<typeof callLanguagePayloadSchema>;
 export type CallTranslatedPayload = z.infer<typeof callTranslatedPayloadSchema>;
 export type CallTranslationStatusPayload = z.infer<typeof callTranslationStatusPayloadSchema>;

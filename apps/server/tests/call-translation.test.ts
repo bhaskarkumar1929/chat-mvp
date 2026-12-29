@@ -14,7 +14,9 @@ import {
   speechLanguageCode,
   translateTtsLanguage,
 } from "../src/services/speech.service";
+import { resetTranscriptionService, setTranscriptionService } from "../src/services/transcription.service";
 import { resetTranslationService, setTranslationService, translateText } from "../src/services/translation.service";
+import { decodeWavPcm, whisperAudioFromWav } from "../src/services/wav-audio";
 import { connectTestSocket, startTestSocketServer, waitForEvent, waitForReady, type TestSocket } from "./ws-helpers";
 
 const app = createApp();
@@ -58,6 +60,35 @@ async function openConversation(aliceToken: string, bobId: string) {
   expect(created.status).toBe(201);
   return created.body.conversation.id as string;
 }
+
+function silentWavBase64(): string {
+  const samples = 1600;
+  const buffer = Buffer.alloc(44 + samples * 2);
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + samples * 2, 4);
+  buffer.write("WAVE", 8);
+  buffer.write("fmt ", 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(16000, 24);
+  buffer.writeUInt32LE(32000, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(samples * 2, 40);
+  return buffer.toString("base64");
+}
+
+describe("call audio decoding", () => {
+  it("reads 16-bit call audio and resamples it for transcription", () => {
+    const wav = Buffer.from(silentWavBase64(), "base64");
+    const decoded = decodeWavPcm(wav);
+    expect(decoded.sampleRate).toBe(16000);
+    expect(decoded.samples.length).toBe(1600);
+    expect(whisperAudioFromWav(wav).length).toBe(1600);
+  });
+});
 
 describe("call speech routing", () => {
   it("routes Bob Spanish speech to Alice English and Alice English speech to Bob Spanish", () => {
@@ -103,6 +134,7 @@ describe("call translation and speech providers", () => {
   afterEach(() => {
     resetTranslationService();
     resetSpeechService();
+    resetTranscriptionService();
   });
 
   it("translates subsequent speech after the listener language changes", async () => {
@@ -178,6 +210,7 @@ describe("live call translation signaling", () => {
     await resetDb();
     resetTranslationService();
     resetSpeechService();
+    resetTranscriptionService();
     setSpeechService(createMockSpeechService());
     setTranslationService({
       async translate(text, sourceLanguage, targetLanguage) {
@@ -194,7 +227,7 @@ describe("live call translation signaling", () => {
           return text === "Hello Bob" ? "नमस्ते बॉब" : `HI:${text}`;
         }
         if (sourceLanguage === "hi" && targetLanguage === "en") {
-          return text === "नमस्ते Alice" ? "Hello Alice" : `EN:${text}`;
+          return text === "नमस्ते Alice" || text === "namaste Alice" ? "Hello Alice" : `EN:${text}`;
         }
         if (sourceLanguage === "en" && targetLanguage === "hi" && text === "Hello Bob") {
           return "नमस्ते बॉब";
@@ -213,6 +246,7 @@ describe("live call translation signaling", () => {
   afterEach(() => {
     resetTranslationService();
     resetSpeechService();
+    resetTranscriptionService();
   });
 
   afterAll(async () => {
@@ -359,6 +393,103 @@ describe("live call translation signaling", () => {
       callId,
       utteranceId: randomUUID(),
       text: "नमस्ते Alice",
+      sourceLanguage: "hi",
+    });
+    await expect(aliceHeard).resolves.toMatchObject({
+      translatedText: "Hello Alice",
+      targetLanguage: "en",
+      fallback: false,
+    });
+  });
+
+  it("transcribes Bob's call audio and delivers it to Alice in English", async () => {
+    const alice = await register("alice-audio@example.com", "Alice");
+    const bob = await register("bob-audio@example.com", "Bob");
+    await setLanguage(alice.accessToken, "en");
+    await setLanguage(bob.accessToken, "hi");
+    const conversationId = await openConversation(alice.accessToken, bob.user.id);
+    const aliceSocket = connectTestSocket(url, alice.accessToken);
+    const bobSocket = connectTestSocket(url, bob.accessToken);
+    sockets.push(aliceSocket, bobSocket);
+    await Promise.all([waitForReady(aliceSocket), waitForReady(bobSocket)]);
+
+    const callId = randomUUID();
+    const incoming = waitForEvent(bobSocket, "call:incoming");
+    aliceSocket.emit("call:invite", { callId, conversationId });
+    await incoming;
+    const accepted = waitForEvent(aliceSocket, "call:accepted");
+    bobSocket.emit("call:accept", { callId });
+    await accepted;
+    const aliceReady = waitForStatus(aliceSocket, "en", "hi");
+    const bobReady = waitForStatus(bobSocket, "hi", "en");
+    aliceSocket.emit("call:language", { callId, language: "en" });
+    bobSocket.emit("call:language", { callId, language: "hi" });
+    await Promise.all([aliceReady, bobReady]);
+
+    setTranscriptionService({
+      async transcribe(_audio, language) {
+        expect(language).toBe("hi");
+        return "नमस्ते Alice";
+      },
+    });
+
+    const aliceHeard = waitForEvent<{ translatedText: string | null; targetLanguage: string; fallback: boolean }>(
+      aliceSocket,
+      "call:translated",
+    );
+    bobSocket.emit("call:speech-audio", {
+      callId,
+      utteranceId: randomUUID(),
+      audioBase64: silentWavBase64(),
+      mimeType: "audio/wav",
+      sourceLanguage: "hi",
+    });
+    await expect(aliceHeard).resolves.toMatchObject({
+      translatedText: "Hello Alice",
+      targetLanguage: "en",
+      fallback: false,
+    });
+  });
+
+  it("translates Bob's romanized Hindi transcript into English for Alice", async () => {
+    const alice = await register("alice-roman@example.com", "Alice");
+    const bob = await register("bob-roman@example.com", "Bob");
+    await setLanguage(alice.accessToken, "en");
+    await setLanguage(bob.accessToken, "hi");
+    const conversationId = await openConversation(alice.accessToken, bob.user.id);
+    const aliceSocket = connectTestSocket(url, alice.accessToken);
+    const bobSocket = connectTestSocket(url, bob.accessToken);
+    sockets.push(aliceSocket, bobSocket);
+    await Promise.all([waitForReady(aliceSocket), waitForReady(bobSocket)]);
+
+    const callId = randomUUID();
+    const incoming = waitForEvent(bobSocket, "call:incoming");
+    aliceSocket.emit("call:invite", { callId, conversationId });
+    await incoming;
+    const accepted = waitForEvent(aliceSocket, "call:accepted");
+    bobSocket.emit("call:accept", { callId });
+    await accepted;
+    const aliceReady = waitForStatus(aliceSocket, "en", "hi");
+    const bobReady = waitForStatus(bobSocket, "hi", "en");
+    aliceSocket.emit("call:language", { callId, language: "en" });
+    bobSocket.emit("call:language", { callId, language: "hi" });
+    await Promise.all([aliceReady, bobReady]);
+
+    setTranscriptionService({
+      async transcribe() {
+        return "namaste Alice";
+      },
+    });
+
+    const aliceHeard = waitForEvent<{ translatedText: string | null; targetLanguage: string; fallback: boolean }>(
+      aliceSocket,
+      "call:translated",
+    );
+    bobSocket.emit("call:speech-audio", {
+      callId,
+      utteranceId: randomUUID(),
+      audioBase64: silentWavBase64(),
+      mimeType: "audio/wav",
       sourceLanguage: "hi",
     });
     await expect(aliceHeard).resolves.toMatchObject({

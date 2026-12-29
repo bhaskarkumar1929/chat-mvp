@@ -5,6 +5,7 @@ import {
   callInvitePayloadSchema,
   callLanguagePayloadSchema,
   callSdpPayloadSchema,
+  callSpeechAudioPayloadSchema,
   callSpeechPayloadSchema,
   conversationReadPayloadSchema,
   messageDeliveredPayloadSchema,
@@ -30,7 +31,8 @@ import {
   relayIce,
   relayOffer,
 } from "../services/call.service";
-import { setCallLanguage, translateCallSpeech } from "../services/call-translation.service";
+import { languageForCallUser, setCallLanguage, translateCallSpeech } from "../services/call-translation.service";
+import { getTranscriptionService } from "../services/transcription.service";
 import { broadcastMessageNew, broadcastMessageUpdated, getSocketServer } from "./broadcast";
 
 type ChatSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
@@ -80,6 +82,9 @@ export function registerSocketHandlers(socket: ChatSocket): void {
   });
   socket.on("call:speech", (payload) => {
     void handleCallSpeech(socket, payload);
+  });
+  socket.on("call:speech-audio", (payload) => {
+    void handleCallSpeechAudio(socket, payload);
   });
   socket.on("call:language", (payload) => {
     void handleCallLanguage(socket, payload);
@@ -308,6 +313,38 @@ async function handleCallSpeech(socket: ChatSocket, payload: unknown): Promise<v
       sourceLanguage: parsed.data.sourceLanguage,
     });
   } catch (error) {
+    emitHandlerError(socket, error);
+  }
+}
+
+async function handleCallSpeechAudio(socket: ChatSocket, payload: unknown): Promise<void> {
+  const parsed = callSpeechAudioPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    socket.emit("error", { code: ApiErrorCode.VALIDATION_ERROR, message: "Invalid call:speech-audio payload" });
+    return;
+  }
+
+  const userId = socket.data.userId as string;
+  try {
+    const speakerLanguage = parsed.data.sourceLanguage ?? (await languageForCallUser(parsed.data.callId, userId));
+    const audio = Buffer.from(parsed.data.audioBase64, "base64");
+    console.log(`call speech audio speaker=${userId} bytes=${audio.length}`);
+    const text = await getTranscriptionService().transcribe(audio, speakerLanguage);
+    if (!text) {
+      console.log(`call speech audio speaker=${userId} transcript=empty`);
+      return;
+    }
+    console.log(`call speech audio speaker=${userId} transcript=${text}`);
+    await translateCallSpeech({
+      userId,
+      callId: parsed.data.callId,
+      utteranceId: parsed.data.utteranceId,
+      text,
+      sourceLanguage: speakerLanguage,
+      preferSourceLanguage: true,
+    });
+  } catch (error) {
+    console.error("call speech audio failed", error instanceof Error ? error.message : error);
     emitHandlerError(socket, error);
   }
 }

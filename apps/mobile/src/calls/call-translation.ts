@@ -10,8 +10,9 @@ import {
   type SpeechAudioTrack,
   type SpeechRecognitionHandle,
 } from '@/calls/speech-recognition';
+import { isSpeechCaptureAvailable, startSpeechCapture, type SpeechCaptureHandle } from '@/calls/speech-capture';
 import { createClientId } from '@/chat/history';
-import { emitCallLanguage, emitCallSpeech } from '@/socket/client';
+import { emitCallLanguage, emitCallSpeech, emitCallSpeechAudio } from '@/socket/client';
 
 export type CallTranslationState = 'idle' | 'ready' | 'translating' | 'fallback' | 'unavailable';
 
@@ -37,9 +38,12 @@ let activeCallId: string | null = null;
 let recognition: SpeechRecognitionHandle | null = null;
 let recognitionLanguage: string | null = null;
 let recognitionTrackId: string | null = null;
+let capture: SpeechCaptureHandle | null = null;
+let captureTrackId: string | null = null;
 let localAudioTrack: SpeechAudioTrack | null = null;
 let muted = false;
 const pendingSpeech: string[] = [];
+const pendingAudio: string[] = [];
 
 function emit() {
   for (const listener of listeners) {
@@ -69,6 +73,9 @@ function stopRecognition() {
   recognition = null;
   recognitionLanguage = null;
   recognitionTrackId = null;
+  capture?.stop();
+  capture = null;
+  captureTrackId = null;
 }
 
 function currentTrackId(): string | null {
@@ -88,6 +95,20 @@ function sendSpeech(text: string) {
   });
 }
 
+function sendSpeechAudio(audioBase64: string) {
+  if (!activeCallId || muted) {
+    pendingAudio.push(audioBase64);
+    return;
+  }
+  emitCallSpeechAudio({
+    callId: activeCallId,
+    utteranceId: createClientId(),
+    audioBase64,
+    mimeType: 'audio/wav',
+    sourceLanguage: snapshot.language,
+  });
+}
+
 function flushPendingSpeech() {
   if (!activeCallId || muted) {
     return;
@@ -96,10 +117,54 @@ function flushPendingSpeech() {
   for (const text of queued) {
     sendSpeech(text);
   }
+  const queuedAudio = pendingAudio.splice(0, pendingAudio.length);
+  for (const audioBase64 of queuedAudio) {
+    sendSpeechAudio(audioBase64);
+  }
+}
+
+function startCapture(): boolean {
+  if (!localAudioTrack || !isSpeechCaptureAvailable()) {
+    return false;
+  }
+  if (capture && captureTrackId === currentTrackId()) {
+    return true;
+  }
+  capture?.stop();
+  capture = startSpeechCapture({
+    track: localAudioTrack,
+    onUtterance(audioBase64) {
+      if (muted) {
+        return;
+      }
+      sendSpeechAudio(audioBase64);
+    },
+    onError(message) {
+      setSnapshot({
+        state: 'fallback',
+        message: `${message} Playing original audio.`,
+        muteOriginalAudio: false,
+      });
+    },
+  });
+  captureTrackId = capture ? currentTrackId() : null;
+  return Boolean(capture);
 }
 
 function startRecognition() {
   if (muted) {
+    return;
+  }
+  if (startCapture()) {
+    recognition?.stop();
+    recognition = null;
+    recognitionLanguage = null;
+    recognitionTrackId = null;
+    setSnapshot({
+      state: 'ready',
+      message: 'Live translation is on.',
+      muteOriginalAudio: snapshot.muteOriginalAudio,
+    });
     return;
   }
   if (recognition && recognitionLanguage === snapshot.language && recognitionTrackId === currentTrackId()) {
@@ -164,7 +229,7 @@ export function setCallTranslationAudioTrack(track: SpeechAudioTrack | null): vo
     return;
   }
   localAudioTrack = track;
-  if (recognition && !muted) {
+  if ((recognition || capture) && !muted) {
     startRecognition();
   }
 }
@@ -199,6 +264,7 @@ export function stopCallTranslation(): void {
   localAudioTrack = null;
   activeCallId = null;
   pendingSpeech.length = 0;
+  pendingAudio.length = 0;
   muted = false;
   snapshot = {
     state: 'idle',
