@@ -9,10 +9,10 @@ type CaptureTrack = {
   stop?: () => void;
 };
 
-const SPEECH_RMS = 0.02;
-const SILENCE_MS = 700;
-const MIN_SPEECH_MS = 350;
-const MAX_SPEECH_MS = 7000;
+const SPEECH_RMS = 0.012;
+const SILENCE_MS = 1100;
+const MIN_SPEECH_MS = 900;
+const MAX_SPEECH_MS = 6000;
 const TARGET_SAMPLE_RATE = 16_000;
 
 export function isSpeechCaptureAvailable(): boolean {

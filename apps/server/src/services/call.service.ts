@@ -49,6 +49,11 @@ async function readCall(callId: string): Promise<CallRecord | null> {
   return JSON.parse(raw) as CallRecord;
 }
 
+export async function callIsActive(callId: string): Promise<boolean> {
+  const record = await readCall(callId);
+  return record?.status === "active";
+}
+
 async function writeCall(record: CallRecord, ttlSeconds: number): Promise<void> {
   await redis.set(callKey(record.callId), JSON.stringify(record), { EX: ttlSeconds });
   await redis.set(userCallKey(record.callerId), record.callId, { EX: ttlSeconds });
