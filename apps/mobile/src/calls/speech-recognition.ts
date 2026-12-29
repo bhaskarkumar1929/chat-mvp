@@ -2,6 +2,14 @@ export type SpeechRecognitionHandle = {
   stop: () => void;
 };
 
+export type SpeechAudioTrack = {
+  id?: string;
+  kind?: string;
+  readyState?: string;
+  clone?: () => SpeechAudioTrack;
+  stop?: () => void;
+};
+
 type BrowserSpeechRecognition = {
   lang: string;
   continuous: boolean;
@@ -9,7 +17,7 @@ type BrowserSpeechRecognition = {
   onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
-  start: () => void;
+  start: (audioTrack?: SpeechAudioTrack) => void;
   stop: () => void;
 };
 
@@ -66,8 +74,26 @@ export function isSpeechRecognitionAvailable(): boolean {
   return Boolean(scope.SpeechRecognition || scope.webkitSpeechRecognition);
 }
 
+export function liveSpeechTrack(track: SpeechAudioTrack | null | undefined): SpeechAudioTrack | null {
+  if (!track || track.kind === 'video' || track.readyState === 'ended') {
+    return null;
+  }
+  return track;
+}
+
+export function speechTranscript(result: { 0?: { transcript?: string } } | undefined): string {
+  return result?.[0]?.transcript?.trim() ?? '';
+}
+
+function releaseOwnedTrack(ownedTrack: SpeechAudioTrack | null, sourceTrack: SpeechAudioTrack | null | undefined): void {
+  if (ownedTrack && ownedTrack !== sourceTrack) {
+    ownedTrack.stop?.();
+  }
+}
+
 export function startSpeechRecognition(options: {
   language: string;
+  audioTrack?: SpeechAudioTrack | null;
   onFinal: (text: string) => void;
   onError: (message: string) => void;
 }): SpeechRecognitionHandle | null {
@@ -87,6 +113,56 @@ export function startSpeechRecognition(options: {
   let stopped = false;
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
+  let pendingInterim = '';
+  let lastSent = '';
+  let ownedTrack: SpeechAudioTrack | null = null;
+
+  const publish = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed === lastSent) {
+      return;
+    }
+    lastSent = trimmed;
+    options.onFinal(trimmed);
+  };
+
+  const flushInterim = () => {
+    if (!pendingInterim) {
+      return;
+    }
+    const text = pendingInterim;
+    pendingInterim = '';
+    publish(text);
+  };
+
+  const recognitionTrack = (): SpeechAudioTrack | null => {
+    const source = liveSpeechTrack(options.audioTrack);
+    if (!source) {
+      return null;
+    }
+    if (ownedTrack && ownedTrack.readyState !== 'ended') {
+      return ownedTrack;
+    }
+    try {
+      ownedTrack = source.clone?.() ?? source;
+    } catch {
+      ownedTrack = source;
+    }
+    return liveSpeechTrack(ownedTrack);
+  };
+
+  const startSession = () => {
+    const track = recognitionTrack();
+    if (track) {
+      try {
+        recognition.start(track);
+        return;
+      } catch {
+        // Older browsers only accept the default microphone.
+      }
+    }
+    recognition.start();
+  };
 
   const restart = () => {
     if (stopped) {
@@ -101,7 +177,7 @@ export function startSpeechRecognition(options: {
         return;
       }
       try {
-        recognition.start();
+        startSession();
       } catch {
         failures += 1;
         if (failures >= 4) {
@@ -117,9 +193,15 @@ export function startSpeechRecognition(options: {
     failures = 0;
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
-      const text = result?.[0]?.transcript?.trim();
-      if (result?.isFinal && text) {
-        options.onFinal(text);
+      const text = speechTranscript(result);
+      if (!text) {
+        continue;
+      }
+      if (result?.isFinal) {
+        pendingInterim = '';
+        publish(text);
+      } else {
+        pendingInterim = text;
       }
     }
   };
@@ -138,12 +220,15 @@ export function startSpeechRecognition(options: {
     );
   };
   recognition.onend = () => {
+    flushInterim();
     restart();
   };
 
   try {
-    recognition.start();
+    startSession();
   } catch {
+    releaseOwnedTrack(ownedTrack, options.audioTrack);
+    ownedTrack = null;
     return null;
   }
 
@@ -155,7 +240,10 @@ export function startSpeechRecognition(options: {
         restartTimer = null;
       }
       recognition.onend = null;
+      pendingInterim = '';
       recognition.stop();
+      releaseOwnedTrack(ownedTrack, options.audioTrack);
+      ownedTrack = null;
     },
   };
 }

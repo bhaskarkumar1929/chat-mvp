@@ -12,6 +12,7 @@ export function isSpeechRecognitionAvailable(): boolean {
 
 export function startSpeechRecognition(_options: {
   language: string;
+  audioTrack?: { id?: string } | null;
   onFinal: (text: string) => void;
   onError: (message: string) => void;
 }): SpeechRecognitionHandle | null {

@@ -191,7 +191,9 @@ export async function translateCallSpeech(params: {
       reason: "same-language",
     };
     emitToUser(listenerId, "call:translated", payload);
-    console.log(`call translation ${route.sourceLanguage}->${route.targetLanguage} fallback same-language`);
+    console.log(
+      `call translation speaker=${params.userId} ${route.sourceLanguage}->${route.targetLanguage} fallback same-language`,
+    );
     return payload;
   }
 
@@ -235,7 +237,7 @@ export async function translateCallSpeech(params: {
     };
     emitToUser(listenerId, "call:translated", payload);
     console.log(
-      `call translation ${route.sourceLanguage}->${route.targetLanguage} audio=${audioBase64 ? "yes" : "no"}`,
+      `call translation speaker=${params.userId} ${route.sourceLanguage}->${route.targetLanguage} audio=${audioBase64 ? "yes" : "no"}`,
     );
     emitStatus(listenerId, {
       callId: params.callId,
@@ -246,7 +248,10 @@ export async function translateCallSpeech(params: {
     });
     return payload;
   } catch (error) {
-    console.error("call speech translation failed", error instanceof Error ? error.message : error);
+    console.error(
+      `call speech translation failed speaker=${params.userId}`,
+      error instanceof Error ? error.message : error,
+    );
     const payload: CallTranslatedPayload = {
       ...base,
       translatedText: null,

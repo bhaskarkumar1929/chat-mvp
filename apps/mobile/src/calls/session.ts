@@ -20,6 +20,7 @@ import {
   setCallTranslationMuted,
   prepareCallTranslation,
   primeCallTranslation,
+  setCallTranslationAudioTrack,
   startCallTranslation,
   stopCallTranslation,
   subscribeCallTranslation,
@@ -27,6 +28,7 @@ import {
 import { createClientId } from '@/chat/history';
 import {
   createPeerConnection,
+  getLocalAudioTrack,
   getLocalMediaStream,
   isWebRtcAvailable,
   stopMediaStream,
@@ -154,6 +156,7 @@ async function loadIceServers(): Promise<IceServer[]> {
 
 function cleanupMedia() {
   stopCallTranslation();
+  setCallTranslationAudioTrack(null);
   translationStartedFor = null;
   peer?.close();
   peer = null;
@@ -192,6 +195,7 @@ async function ensureLocalStream(): Promise<CallMediaStream> {
   }
   const localStream = await getLocalMediaStream();
   setSnapshot({ localStream });
+  setCallTranslationAudioTrack(getLocalAudioTrack(localStream));
   return localStream;
 }
 
@@ -345,6 +349,7 @@ export async function startOutgoingCall(conversationId: string, peerName: string
       role: 'caller',
       localStream,
     });
+    setCallTranslationAudioTrack(getLocalAudioTrack(localStream));
     primeCallTranslation(getSessionSnapshot().user?.activeLanguage ?? 'en');
     emitCallInvite({ callId, conversationId });
   } catch (error) {
@@ -420,6 +425,7 @@ export async function flipCamera(): Promise<void> {
   } else {
     setSnapshot({ localStream: next });
   }
+  setCallTranslationAudioTrack(getLocalAudioTrack(next));
 }
 
 function onIncoming(payload: CallIncomingPayload) {

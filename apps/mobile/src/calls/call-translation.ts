@@ -4,7 +4,12 @@ import { DEFAULT_LANGUAGE, isSupportedLanguage } from '@chat-mvp/shared';
 import { updateLanguagePreferences } from '@/api/users';
 import { updateSessionUser } from '@/auth/session';
 import { enqueueTranslatedSpeech, stopTranslatedSpeech, unlockCallAudio } from '@/calls/speech-playback';
-import { isSpeechRecognitionAvailable, startSpeechRecognition, type SpeechRecognitionHandle } from '@/calls/speech-recognition';
+import {
+  isSpeechRecognitionAvailable,
+  startSpeechRecognition,
+  type SpeechAudioTrack,
+  type SpeechRecognitionHandle,
+} from '@/calls/speech-recognition';
 import { createClientId } from '@/chat/history';
 import { emitCallLanguage, emitCallSpeech } from '@/socket/client';
 
@@ -31,6 +36,8 @@ let snapshot: CallTranslationSnapshot = {
 let activeCallId: string | null = null;
 let recognition: SpeechRecognitionHandle | null = null;
 let recognitionLanguage: string | null = null;
+let recognitionTrackId: string | null = null;
+let localAudioTrack: SpeechAudioTrack | null = null;
 let muted = false;
 const pendingSpeech: string[] = [];
 
@@ -61,6 +68,11 @@ function stopRecognition() {
   recognition?.stop();
   recognition = null;
   recognitionLanguage = null;
+  recognitionTrackId = null;
+}
+
+function currentTrackId(): string | null {
+  return localAudioTrack?.id ?? null;
 }
 
 function sendSpeech(text: string) {
@@ -90,7 +102,7 @@ function startRecognition() {
   if (muted) {
     return;
   }
-  if (recognition && recognitionLanguage === snapshot.language) {
+  if (recognition && recognitionLanguage === snapshot.language && recognitionTrackId === currentTrackId()) {
     return;
   }
   stopRecognition();
@@ -105,6 +117,7 @@ function startRecognition() {
 
   recognition = startSpeechRecognition({
     language: snapshot.language,
+    audioTrack: localAudioTrack,
     onFinal(text) {
       if (muted) {
         return;
@@ -120,6 +133,7 @@ function startRecognition() {
     },
   });
   recognitionLanguage = recognition ? snapshot.language : null;
+  recognitionTrackId = recognition ? currentTrackId() : null;
 
   if (!recognition) {
     setSnapshot({
@@ -141,6 +155,18 @@ export function prepareCallTranslation(language: string): void {
   setSnapshot({
     language: isSupportedLanguage(language) ? language : DEFAULT_LANGUAGE,
   });
+}
+
+export function setCallTranslationAudioTrack(track: SpeechAudioTrack | null): void {
+  const nextId = track?.id ?? null;
+  if (localAudioTrack === track || (localAudioTrack?.id && localAudioTrack.id === nextId)) {
+    localAudioTrack = track;
+    return;
+  }
+  localAudioTrack = track;
+  if (recognition && !muted) {
+    startRecognition();
+  }
 }
 
 export function primeCallTranslation(language: string): void {
@@ -170,6 +196,7 @@ export function startCallTranslation(callId: string, language: string): void {
 export function stopCallTranslation(): void {
   stopRecognition();
   stopTranslatedSpeech();
+  localAudioTrack = null;
   activeCallId = null;
   pendingSpeech.length = 0;
   muted = false;

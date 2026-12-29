@@ -79,6 +79,11 @@ export function stopMediaStream(stream: CallMediaStream | null): void {
   stream?.getTracks().forEach((track) => track.stop());
 }
 
+export function getLocalAudioTrack(stream: CallMediaStream | null): MediaStreamTrack | null {
+  const track = stream?.getAudioTracks()[0];
+  return track ? (track as unknown as MediaStreamTrack) : null;
+}
+
 let webFacingMode: 'user' | 'environment' = 'user';
 
 export async function switchCamera(stream: CallMediaStream | null): Promise<CallMediaStream | null> {

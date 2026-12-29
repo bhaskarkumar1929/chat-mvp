@@ -9,6 +9,10 @@ import type {
 
 export type { CallMediaStream, CallTrack, PeerConnectionHandle } from '@/calls/webrtc-types';
 
+export function getLocalAudioTrack(_stream: CallMediaStream | null): null {
+  return null;
+}
+
 type NativeWebRtc = typeof import('react-native-webrtc');
 
 let nativeModule: NativeWebRtc | null = null;
